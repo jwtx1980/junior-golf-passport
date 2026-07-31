@@ -1,6 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
-  requestApiBase,
+  requestApiBase as requestApiBaseFromUrl,
   safeAchievement,
   safeCourse,
   safeGoal,
@@ -146,6 +146,16 @@ class ApiError extends Error {
 
 function optionalEnv(name: string) {
   return Deno.env.get(name) || "";
+}
+
+function requestApiBase(req: Request) {
+  const configured = optionalEnv("JGP_API_BASE_URL").replace(/\/+$/, "");
+  if (configured) return configured;
+  const supabaseUrl = (
+    optionalEnv("JGP_SUPABASE_URL") || optionalEnv("SUPABASE_URL")
+  ).replace(/\/+$/, "");
+  if (supabaseUrl) return `${supabaseUrl}/functions/v1/passport-api`;
+  return requestApiBaseFromUrl(req.url);
 }
 
 function env(name: string) {
@@ -1029,7 +1039,7 @@ async function handleCreatePhoto(req: Request) {
 
   if (error) throw new ApiError(500, error.message);
   return jsonResponse(201, {
-    photo: safePhoto(data as Record<string, unknown>, requestApiBase(req.url)),
+    photo: safePhoto(data as Record<string, unknown>, requestApiBase(req)),
   });
 }
 
@@ -1537,7 +1547,7 @@ async function passportBundle(
     photos: photoRows.map((photo) =>
       safePhoto(
         photo as Record<string, unknown>,
-        requestApiBase(req.url),
+        requestApiBase(req),
         shareToken || null,
       )
     ),
