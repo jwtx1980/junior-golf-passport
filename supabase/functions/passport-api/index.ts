@@ -1926,6 +1926,7 @@ async function handlePhotoAsset(req: Request, photoId: string) {
   if (downloadError || !blob) throw new ApiError(404, "Photo not found");
   return new Response(blob, {
     headers: {
+      ...corsHeaders,
       "content-type": blob.type || "image/jpeg",
       "cache-control": "private, max-age=300",
       "x-content-type-options": "nosniff",

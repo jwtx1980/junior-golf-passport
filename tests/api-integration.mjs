@@ -61,6 +61,7 @@ assert(
 let owner;
 let outsider;
 let golferId;
+let photoStoragePath;
 
 try {
 owner = await createTestUser(ownerEmail);
@@ -103,6 +104,40 @@ const created = await request("/posts", { token: owner.token, method: "POST", bo
 assert.equal(created.status, 201);
 assert.equal(created.body.post.publication_status, "draft");
 const postId = created.body.post.id;
+
+photoStoragePath = `${golferInsert.data.id}/integration-${suffix}.png`;
+const uploadedPhoto = await admin.storage.from("passport-photos").upload(
+  photoStoragePath,
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    "base64"
+  ),
+  { contentType: "image/png", upsert: true }
+);
+assert.ifError(uploadedPhoto.error);
+const photo = await request("/photos", {
+  token: owner.token,
+  method: "POST",
+  body: {
+    golfer_id: golferInsert.data.id,
+    storage_path: photoStoragePath,
+    linked_type: "memory",
+    linked_id: postId,
+    post_id: postId,
+    is_cover: true,
+    display_order: 0
+  }
+});
+assert.equal(photo.status, 201);
+const protectedImage = await fetch(photo.body.photo.image_url, {
+  headers: {
+    Authorization: `Bearer ${owner.token}`,
+    Origin: "https://juniorgolfpassport.com"
+  }
+});
+assert.equal(protectedImage.status, 200);
+assert.equal(protectedImage.headers.get("access-control-allow-origin"), "*");
+assert.equal(protectedImage.headers.get("content-type"), "image/png");
 
 assert.equal((await request(`/passports/${golferInsert.data.slug}`)).status, 404);
 const ownerDrafts = await request(`/passports/${golferInsert.data.slug}`, { token: owner.token });
@@ -188,6 +223,9 @@ assert.equal(publicAfterChange.body.posts.length, 0);
 
 console.log("API integration contract passed.");
 } finally {
+  if (photoStoragePath) {
+    await admin.storage.from("passport-photos").remove([photoStoragePath]);
+  }
   if (golferId) await admin.from("golfers").delete().eq("id", golferId);
   if (owner?.id) await admin.auth.admin.deleteUser(owner.id);
   if (outsider?.id) await admin.auth.admin.deleteUser(outsider.id);
