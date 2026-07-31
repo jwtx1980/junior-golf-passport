@@ -80,6 +80,7 @@ async function mockApi(page, options = {}) {
     const path = url.pathname.replace(/^\/passport-api/, "");
     if (/^\/media\/photos\/[^/]+$/.test(path)) {
       if (options.onMediaRequest) options.onMediaRequest(route.request().headers());
+      if (options.failMediaRequest) return route.abort("failed");
       return route.fulfill({
         status: 200,
         contentType: "image/png",
@@ -262,6 +263,34 @@ test("authenticated photo downloads include the Supabase API key", async ({ page
   await page.goto("/Kara/");
   await expect.poll(() => mediaHeaders?.apikey).toBeTruthy();
   expect(mediaHeaders.authorization).toBe("Bearer test-access-token");
+});
+
+test("a failed owner photo download cannot hide the passport or disable section navigation", async ({ page }) => {
+  await installSession(page);
+  await mockApi(page, {
+    owner: true,
+    failMediaRequest: true,
+    photos: [{
+      id: "unavailable-photo",
+      post_id: posts[0].id,
+      linked_type: "memory",
+      image_url: `${apiOrigin}/media/photos/unavailable-photo`,
+      caption: "Unavailable photo",
+      is_cover: true,
+      display_order: 0
+    }]
+  });
+  await page.goto("/Kara/");
+  await expect(page.locator("#map")).toBeVisible();
+  await expect(page.locator("#resume")).toBeVisible();
+  await expect(page.locator("#course-history")).toBeVisible();
+  await expect(page.locator(".scrapbook-feed")).toContainText("A shared golf memory.");
+  await expect(page.locator("#share-status")).toContainText("Passport loaded");
+
+  const resumeLink = page.locator('nav[aria-label="Primary"] a[href="#resume"]');
+  await expect(resumeLink).toHaveCount(1);
+  await resumeLink.click();
+  await expect(page).toHaveURL(/#resume$/);
 });
 
 test("admin without membership gets no internal editing surface", async ({ page }) => {

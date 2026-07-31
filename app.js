@@ -2572,15 +2572,27 @@
     if (!canEditCurrentGolfer() || !profileState.editableGolfer) return;
     try {
       var ownerPassport = await api("/passports/" + encodeURIComponent(profileState.editableGolfer.slug));
-      await Promise.all((ownerPassport.photos || []).map(async function (photo) {
-        if (!photo.image_url) return;
-        var response = await fetch(photo.image_url, { headers: authHeaders() });
-        if (response.ok) photo.image_url = URL.createObjectURL(await response.blob());
-      }));
       profileState.ownerEntries = ownerPassport;
       renderPublicPassport(ownerPassport);
+      setText(shareStatus, "");
+
+      var photoResults = await Promise.allSettled((ownerPassport.photos || []).map(async function (photo) {
+        if (!photo.image_url) return;
+        var response = await fetch(photo.image_url, { headers: authHeaders() });
+        if (!response.ok) throw new Error("Photo request failed");
+        photo.image_url = URL.createObjectURL(await response.blob());
+      }));
+      if (photoResults.some(function (result) { return result.status === "fulfilled"; })) {
+        renderPublicPassport(ownerPassport);
+      }
+      if (photoResults.some(function (result) { return result.status === "rejected"; })) {
+        setText(shareStatus, "Passport loaded, but one or more photos could not be displayed. Refresh to retry them.");
+      }
     } catch (e) {
-      // fall back to whatever public data is already rendered
+      setText(
+        shareStatus,
+        "We could not load the passport entries. Nothing was deleted. Refresh the page or sign in again."
+      );
     }
   }
 
