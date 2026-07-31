@@ -159,6 +159,7 @@
   function authHeaders() {
     return {
       Authorization: "Bearer " + profileState.session.access_token,
+      apikey: config.supabaseAnonKey,
       "Content-Type": "application/json"
     };
   }

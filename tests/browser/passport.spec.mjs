@@ -78,6 +78,17 @@ async function mockApi(page, options = {}) {
   await page.route(`${apiOrigin}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/passport-api/, "");
+    if (/^\/media\/photos\/[^/]+$/.test(path)) {
+      if (options.onMediaRequest) options.onMediaRequest(route.request().headers());
+      return route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+          "base64"
+        )
+      });
+    }
     if (path === "/passports/share/valid-share-token") {
       return route.fulfill({ json: bundle(false, options) });
     }
@@ -230,6 +241,27 @@ test("member sees owner controls and complete editor; profile photo opens contro
   await expect(page.locator("#quick-add-photo")).toHaveAttribute("multiple", "");
   await expect(page.locator("#quick-review-score")).toBeAttached();
   await expect(page.locator("#quick-review-event")).toBeAttached();
+});
+
+test("authenticated photo downloads include the Supabase API key", async ({ page }) => {
+  await installSession(page);
+  let mediaHeaders = null;
+  await mockApi(page, {
+    owner: true,
+    photos: [{
+      id: "authenticated-photo",
+      post_id: posts[0].id,
+      linked_type: "memory",
+      image_url: `${apiOrigin}/media/photos/authenticated-photo`,
+      caption: "Authenticated photo",
+      is_cover: true,
+      display_order: 0
+    }],
+    onMediaRequest: (headers) => { mediaHeaders = headers; }
+  });
+  await page.goto("/Kara/");
+  await expect.poll(() => mediaHeaders?.apikey).toBeTruthy();
+  expect(mediaHeaders.authorization).toBe("Bearer test-access-token");
 });
 
 test("admin without membership gets no internal editing surface", async ({ page }) => {
