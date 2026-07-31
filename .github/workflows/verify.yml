@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install test dependencies
+        run: npm ci
       - name: Type-check Edge Function
         run: deno task check:passport-api
       - name: Check formatting
@@ -27,8 +29,6 @@ jobs:
           node --check app.js
           node --check account/account.js
           node tests/browser-smoke.mjs
-      - name: Install browser test dependencies
-        run: npm ci
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Run real browser scenarios
