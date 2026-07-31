@@ -253,7 +253,7 @@ test("authenticated photo downloads include the Supabase API key", async ({ page
       id: "authenticated-photo",
       post_id: posts[0].id,
       linked_type: "memory",
-      image_url: `${apiOrigin}/media/photos/authenticated-photo`,
+      image_url: `${apiOrigin.replace("https:", "http:")}/media/photos/authenticated-photo`,
       caption: "Authenticated photo",
       is_cover: true,
       display_order: 0

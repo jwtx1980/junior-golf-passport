@@ -1,4 +1,5 @@
 import {
+  requestApiBase,
   safeGolfer,
   safePhoto,
   safePost,
@@ -54,6 +55,17 @@ Deno.test("photo response exposes a media URL without a storage path", () => {
   assertEquals(result.image_url, "https://example.test/passport-api/media/photos/photo-id");
   assertFalse("storage_path" in result);
   assertFalse("uploaded_by" in result);
+});
+
+Deno.test("production media URLs use HTTPS while local development stays HTTP", () => {
+  assertEquals(
+    requestApiBase("http://project.functions.supabase.co/passport-api/passports/kara"),
+    "https://project.functions.supabase.co/passport-api",
+  );
+  assertEquals(
+    requestApiBase("http://127.0.0.1:54321/functions/v1/passport-api/passports/kara"),
+    "http://127.0.0.1:54321/passport-api",
+  );
 });
 
 Deno.test("linked golf details omit row, post, golfer, and creator identifiers", () => {

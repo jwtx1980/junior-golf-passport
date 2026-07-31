@@ -164,6 +164,22 @@
     };
   }
 
+  function secureAssetUrl(value) {
+    if (!value) return value;
+    try {
+      var url = new URL(value);
+      if (
+        url.protocol === "http:" &&
+        !["localhost", "127.0.0.1", "::1"].includes(url.hostname)
+      ) {
+        url.protocol = "https:";
+      }
+      return url.toString();
+    } catch (error) {
+      return value;
+    }
+  }
+
   async function api(path, options) {
     var response = await fetch(config.passportApiBaseUrl + path, {
       method: options && options.method ? options.method : "GET",
@@ -2506,7 +2522,7 @@
     }) : (Array.isArray(data.memories) ? data.memories : []);
     var photoRows = Array.isArray(data.photos) ? data.photos.map(function (photo) {
       return Object.assign({}, photo, {
-        signed_url: photo.image_url || photo.signed_url || null,
+        signed_url: secureAssetUrl(photo.image_url || photo.signed_url || null),
         linked_type: photo.linked_type || (photo.post_id ? "memory" : null),
         linked_id: photo.post_id || photo.linked_id || null
       });
@@ -2572,6 +2588,9 @@
     if (!canEditCurrentGolfer() || !profileState.editableGolfer) return;
     try {
       var ownerPassport = await api("/passports/" + encodeURIComponent(profileState.editableGolfer.slug));
+      (ownerPassport.photos || []).forEach(function (photo) {
+        photo.image_url = secureAssetUrl(photo.image_url);
+      });
       profileState.ownerEntries = ownerPassport;
       renderPublicPassport(ownerPassport);
       setText(shareStatus, "");

@@ -9,6 +9,17 @@ function number(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+export function requestApiBase(requestUrl: string) {
+  const url = new URL(requestUrl);
+  if (
+    url.protocol === "http:" &&
+    !["localhost", "127.0.0.1", "::1"].includes(url.hostname)
+  ) {
+    url.protocol = "https:";
+  }
+  return `${url.origin}/passport-api`;
+}
+
 export function safeGolfer(row: JsonRecord) {
   return {
     id: text(row.id),

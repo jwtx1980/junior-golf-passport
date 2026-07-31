@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
+  requestApiBase,
   safeAchievement,
   safeCourse,
   safeGoal,
@@ -1028,7 +1029,7 @@ async function handleCreatePhoto(req: Request) {
 
   if (error) throw new ApiError(500, error.message);
   return jsonResponse(201, {
-    photo: safePhoto(data as Record<string, unknown>, requestApiBase(req)),
+    photo: safePhoto(data as Record<string, unknown>, requestApiBase(req.url)),
   });
 }
 
@@ -1382,10 +1383,6 @@ async function handleDraftEntry(req: Request) {
   }
 }
 
-function requestApiBase(req: Request) {
-  return `${new URL(req.url).origin}/passport-api`;
-}
-
 async function optionalUser(req: Request): Promise<ApiUser | null> {
   const match = (req.headers.get("authorization") || "").match(/^Bearer\s+(.+)$/i);
   if (!match) return null;
@@ -1540,7 +1537,7 @@ async function passportBundle(
     photos: photoRows.map((photo) =>
       safePhoto(
         photo as Record<string, unknown>,
-        requestApiBase(req),
+        requestApiBase(req.url),
         shareToken || null,
       )
     ),
