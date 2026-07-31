@@ -375,7 +375,7 @@
     hydrateStateSelect();
     hydrateNeedsList();
     render();
-    loadLiveCourses();
+    if (!isProfileEmbed) loadLiveCourses();
     window.addEventListener("message", (event) => {
       if (event.origin !== window.location.origin) return;
       if (!event.data || event.data.source !== "jgp-passport-data") return;
