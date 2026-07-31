@@ -6,7 +6,23 @@ import {
   safeRound,
   safeTournament,
 } from "../supabase/functions/passport-api/privacy.ts";
+import { normalizeAiQuestions, normalizeAiTags } from "../supabase/functions/passport-api/draft.ts";
 import { assertEquals, assertFalse } from "jsr:@std/assert@1";
+
+Deno.test("long optional AI text does not reject the complete draft", () => {
+  const longTag =
+    "This is an entire AI-generated sentence that should never become a scrapbook tag";
+  const longQuestion = (
+    "Could you confirm whether Painted Hills was the course in Kansas City, Kansas, " +
+    "or the course in Kansas City, Missouri, so that the map pin can be verified accurately? "
+  ).repeat(3);
+
+  assertEquals(normalizeAiTags(["birdie finish", longTag]), ["birdie finish"]);
+  const questions = normalizeAiQuestions([longQuestion]);
+  assertEquals(questions.length, 1);
+  assertEquals(questions[0].length, 240);
+  assertEquals(questions[0].endsWith("…"), true);
+});
 
 Deno.test("public golfer allowlist excludes private and account fields", () => {
   const result = safeGolfer({

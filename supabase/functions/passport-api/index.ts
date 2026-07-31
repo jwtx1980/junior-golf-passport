@@ -11,6 +11,7 @@ import {
   safeStamp,
   safeTournament,
 } from "./privacy.ts";
+import { normalizeAiQuestions, normalizeAiTags } from "./draft.ts";
 
 type ApiUser = {
   id: string;
@@ -1224,13 +1225,13 @@ function parsePastedEntry(value: unknown) {
     achievement: body.achievement && typeof body.achievement === "object" ? body.achievement : {},
     tournament: body.tournament && typeof body.tournament === "object" ? body.tournament : {},
     story: cleanString(body.story),
-    tags: stringArray(body.tags),
+    tags: normalizeAiTags(body.tags),
     visibility: cleanVisibility(body.visibility),
     course_lookup_query: cleanNullableString(body.course_lookup_query),
     confidence: ["high", "medium", "low"].includes(cleanString(body.confidence).toLowerCase())
       ? cleanString(body.confidence).toLowerCase()
       : "low",
-    questions: stringArray(body.questions),
+    questions: normalizeAiQuestions(body.questions),
   };
 }
 
@@ -1281,12 +1282,15 @@ Return JSON with this shape:
     "finish": "finish or null"
   },
   "story": "polished public-friendly story draft",
-  "tags": ["tag one", "tag two"],
+  "tags": ["short tag", "another short tag"],
   "visibility": "private",
   "course_lookup_query": "course name city state country for later map verification, or null",
   "confidence": "high | medium | low",
   "questions": ["question one if needed"]
-}`;
+}
+
+Tags must be short labels of no more than 64 characters each. Prefer 2-4 words per tag.
+Questions may be complete sentences.`;
 }
 
 async function handleDraftEntry(req: Request) {

@@ -1646,7 +1646,9 @@
       tags.push("new state");
     }
 
-    return uniqueStrings(tags);
+    return uniqueStrings(tags).filter(function (tag) {
+      return tag.length <= 64;
+    });
   }
 
   function renderRibbonSuggestions(tags) {

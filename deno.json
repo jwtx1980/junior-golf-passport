@@ -2,7 +2,7 @@
   "tasks": {
     "check:passport-api": "deno check supabase/functions/passport-api/index.ts",
     "check:bootstrap-account": "deno check scripts/bootstrap-account.ts",
-    "fmt:check": "deno fmt --check supabase/functions/passport-api/index.ts supabase/functions/passport-api/privacy.ts scripts/bootstrap-account.ts tests/privacy_test.ts",
+    "fmt:check": "deno fmt --check supabase/functions/passport-api/index.ts supabase/functions/passport-api/privacy.ts supabase/functions/passport-api/draft.ts scripts/bootstrap-account.ts tests/privacy_test.ts",
     "test": "deno test tests/privacy_test.ts"
   },
   "fmt": {
