@@ -54,8 +54,9 @@ jobs:
           set -a
           source <(supabase status -o env)
           set +a
-          export JGP_API_BASE_URL="$API_URL/functions/v1/passport-api"
-          supabase functions serve passport-api --no-verify-jwt > /tmp/passport-api.log 2>&1 &
+          printf 'JGP_API_BASE_URL=%s/functions/v1/passport-api\n' "$API_URL" > /tmp/passport-api.env
+          supabase functions serve passport-api --no-verify-jwt \
+            --env-file /tmp/passport-api.env > /tmp/passport-api.log 2>&1 &
           for attempt in {1..45}; do
             if curl --silent --fail "$API_URL/functions/v1/passport-api/features" > /dev/null; then
               npm run test:api
