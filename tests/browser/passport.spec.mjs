@@ -79,7 +79,14 @@ async function mockApi(page, options = {}) {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/passport-api/, "");
     if (/^\/media\/photos\/[^/]+$/.test(path)) {
-      if (options.onMediaRequest) options.onMediaRequest(route.request().headers());
+      const mediaRequestHeaders = route.request().headers();
+      if (
+        options.requireMediaAuth &&
+        (!mediaRequestHeaders.authorization || !mediaRequestHeaders.apikey)
+      ) {
+        return route.fulfill({ status: 404, json: { error: "Photo not found" } });
+      }
+      if (options.onMediaRequest) options.onMediaRequest(mediaRequestHeaders);
       if (options.failMediaRequest) return route.abort("failed");
       return route.fulfill({
         status: 200,
@@ -249,6 +256,7 @@ test("authenticated photo downloads include the Supabase API key", async ({ page
   let mediaHeaders = null;
   await mockApi(page, {
     owner: true,
+    requireMediaAuth: true,
     photos: [{
       id: "authenticated-photo",
       post_id: posts[0].id,
@@ -263,6 +271,7 @@ test("authenticated photo downloads include the Supabase API key", async ({ page
   await page.goto("/Kara/");
   await expect.poll(() => mediaHeaders?.apikey).toBeTruthy();
   expect(mediaHeaders.authorization).toBe("Bearer test-access-token");
+  await expect(page.locator('.post-hero img[src^="blob:"]')).toBeVisible();
 });
 
 test("a failed owner photo download cannot hide the passport or disable section navigation", async ({ page }) => {

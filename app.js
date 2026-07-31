@@ -2600,10 +2600,8 @@
         var response = await fetch(photo.image_url, { headers: authHeaders() });
         if (!response.ok) throw new Error("Photo request failed");
         photo.image_url = URL.createObjectURL(await response.blob());
-      }));
-      if (photoResults.some(function (result) { return result.status === "fulfilled"; })) {
         renderPublicPassport(ownerPassport);
-      }
+      }));
       if (photoResults.some(function (result) { return result.status === "rejected"; })) {
         setText(shareStatus, "Passport loaded, but one or more photos could not be displayed. Refresh to retry them.");
       }
