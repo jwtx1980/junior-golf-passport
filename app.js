@@ -452,7 +452,7 @@
       ? courses.filter(function (course) { return normalizeStateCode(course.state) === profileState.selectedState; })
       : courses;
     if (!visibleCourses.some(function (course) { return courseKey(course) === profileState.selectedCourseKey; })) {
-      profileState.selectedCourseKey = profileState.selectedState ? "" : (visibleCourses[0] ? courseKey(visibleCourses[0]) : "");
+      profileState.selectedCourseKey = "";
     }
 
     grid.innerHTML = visibleCourses.map(function (course) {
@@ -640,6 +640,19 @@
   function renderSelectedCoursePanel(courses, data, golfer) {
     var panel = document.getElementById("course-story-panel");
     if (!panel) return;
+    if (!profileState.selectedState && !profileState.selectedCourseKey) {
+      panel.innerHTML = [
+        '<div class="selected-course-heading">',
+        "<span>ALL</span>",
+        "<div>",
+        '<p class="eyebrow">Full passport</p>',
+        "<h3>All courses and memories</h3>",
+        "<p>Choose a state or course to narrow the scrapbook.</p>",
+        "</div>",
+        "</div>"
+      ].join("");
+      return;
+    }
     if (profileState.selectedState && !profileState.selectedCourseKey) {
       var filteredCourses = courses.filter(function (item) {
         return normalizeStateCode(item.state) === profileState.selectedState;
@@ -664,7 +677,7 @@
     }
     var course = courses.find(function (item) {
       return courseKey(item) === profileState.selectedCourseKey;
-    }) || (!profileState.selectedState ? courses[0] : null);
+    }) || null;
     if (!course) {
       panel.innerHTML = "";
       return;
@@ -2444,8 +2457,11 @@
     var filterParams = new URLSearchParams(window.location.search);
     if (!profileState.selectedState) profileState.selectedState = normalizeStateCode(filterParams.get("state") || "");
     if (!profileState.selectedCourseKey) profileState.selectedCourseKey = filterParams.get("course") || "";
-    if (!courses.some(function (course) { return courseKey(course) === profileState.selectedCourseKey; })) {
-      profileState.selectedCourseKey = courses[0] ? courseKey(courses[0]) : "";
+    if (
+      profileState.selectedCourseKey &&
+      !courses.some(function (course) { return courseKey(course) === profileState.selectedCourseKey; })
+    ) {
+      profileState.selectedCourseKey = "";
     }
 
     renderGolferProfile(golfer);
