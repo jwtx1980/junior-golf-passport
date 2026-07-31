@@ -41,6 +41,23 @@ async function request(path, { token, method = "GET", body } = {}) {
   };
 }
 
+const stampPreflight = await fetch(`${apiBase}/posts/test-post/stamps`, {
+  method: "OPTIONS",
+  headers: {
+    Origin: "https://juniorgolfpassport.com",
+    "Access-Control-Request-Method": "PUT",
+    "Access-Control-Request-Headers": "authorization,content-type"
+  }
+});
+assert.equal(stampPreflight.status, 200);
+assert(
+  (stampPreflight.headers.get("access-control-allow-methods") || "")
+    .split(",")
+    .map((method) => method.trim())
+    .includes("PUT"),
+  "CORS must allow the PUT method used to save post stamps"
+);
+
 let owner;
 let outsider;
 let golferId;

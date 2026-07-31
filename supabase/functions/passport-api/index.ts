@@ -129,7 +129,7 @@ const passportEntrySchema = {
 const corsHeaders = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
-  "access-control-allow-methods": "GET, POST, PATCH, DELETE, OPTIONS",
+  "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
 };
 
 const photoBucket = "passport-photos";
@@ -770,7 +770,7 @@ async function handleLookupCourse(req: Request) {
       cleanString(body.name),
       cleanString(body.city),
       cleanString(body.state),
-      cleanString(body.country, "United States"),
+      cleanString(body.country),
     ].filter(Boolean).join(", ");
   if (!query) throw new ApiError(400, "Course name or search text is required");
 

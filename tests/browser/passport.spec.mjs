@@ -74,6 +74,7 @@ function bundle(owner = false, options = {}) {
 }
 
 async function mockApi(page, options = {}) {
+  let failedFirstStamp = false;
   await page.route(`${apiOrigin}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/passport-api/, "");
@@ -122,10 +123,16 @@ async function mockApi(page, options = {}) {
     }
     if (path === "/courses/lookup") return route.fulfill({ status: 404, json: { error: "No match" } });
     if (path === "/courses" && route.request().method() === "POST") {
+      if (options.onCourseCreate) options.onCourseCreate();
       return route.fulfill({ status: 201, json: { course: { id: course.id } } });
     }
     if (path === "/posts" && route.request().method() === "POST") {
+      if (options.onPostCreate) options.onPostCreate();
       return route.fulfill({ status: 201, json: { post: { id: posts[0].id, publication_status: "draft" } } });
+    }
+    if (/^\/posts\/[^/]+$/.test(path) && route.request().method() === "PATCH") {
+      if (options.onPostUpdate) options.onPostUpdate();
+      return route.fulfill({ json: { post: { id: posts[0].id, publication_status: "draft" } } });
     }
     if (path === "/photos" && route.request().method() === "POST") {
       if (options.onPhotoMutation) options.onPhotoMutation("create");
@@ -139,6 +146,11 @@ async function mockApi(page, options = {}) {
       return route.fulfill({ json: { deleted: true } });
     }
     if (/^\/posts\/[^/]+\/stamps$/.test(path) && route.request().method() === "PUT") {
+      if (options.onStampAttempt) options.onStampAttempt();
+      if (options.failFirstStamp && !failedFirstStamp) {
+        failedFirstStamp = true;
+        return route.abort("failed");
+      }
       if (options.onStampSave) options.onStampSave(JSON.parse(route.request().postData() || "{}"));
       return route.fulfill({ json: JSON.parse(route.request().postData() || "{}") });
     }
@@ -271,6 +283,41 @@ test("photo input is re-encoded to JPEG before storage upload", async ({ page })
   await page.locator("#quick-save-review").click();
   await expect.poll(() => uploadBody).toContain("Content-Type: image/jpeg");
   expect(uploadBody).toContain('filename="camera.jpg"');
+});
+
+test("a failed final save resumes without duplicating the course, post, or photo", async ({ page }) => {
+  await installSession(page);
+  const calls = { courses: 0, posts: 0, updates: 0, photos: 0, stamps: 0 };
+  await mockApi(page, {
+    owner: true,
+    failFirstStamp: true,
+    onCourseCreate: () => { calls.courses += 1; },
+    onPostCreate: () => { calls.posts += 1; },
+    onPostUpdate: () => { calls.updates += 1; },
+    onPhotoMutation: (action) => { if (action === "create") calls.photos += 1; },
+    onStampAttempt: () => { calls.stamps += 1; }
+  });
+  await page.route("https://znstslovujtpmydnrcxf.supabase.co/storage/v1/object/**", (route) =>
+    route.fulfill({ status: 200, json: { Key: "test/retry.jpg" } })
+  );
+  await page.goto("/Kara/");
+  await page.locator("#quick-add-open").click();
+  await page.locator("#quick-add-course").fill("Retry Golf Club, Retry City, TX");
+  await page.locator("#quick-add-note").fill("A save that resumes after the final request is interrupted.");
+  await page.locator("#quick-add-photo").setInputFiles({
+    name: "retry.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64"
+    )
+  });
+  await page.locator("#quick-save-manual").click();
+  await page.locator("#quick-save-review").click();
+  await expect(page.locator("#quick-add-status")).toContainText("Tap Save Memory again to resume");
+  await page.locator("#quick-save-review").click();
+  await expect(page.locator("#quick-add-status")).toHaveText("Draft saved privately.");
+  expect(calls).toEqual({ courses: 1, posts: 1, updates: 1, photos: 1, stamps: 2 });
 });
 
 test("keyboard movement persists percentage-based stamp coordinates", async ({ page }) => {

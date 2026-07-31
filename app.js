@@ -23,7 +23,13 @@
     reviewTags: [],
     profilePhotoSaving: false,
     quickPhotoPreviewUrl: "",
-    reviewPhotoPreviewUrl: ""
+    reviewPhotoPreviewUrl: "",
+    pendingQuickCourseId: null,
+    pendingQuickCourseResolved: false,
+    pendingQuickPostId: "",
+    pendingQuickUploadedCount: 0,
+    pendingQuickAchievementsSaved: false,
+    quickSaveInFlight: false
   };
   var quick = {
     open: document.getElementById("quick-add-open"),
@@ -128,6 +134,24 @@
     setText(quick.status, message);
   }
 
+  function resetPendingQuickSave() {
+    profileState.pendingQuickCourseId = null;
+    profileState.pendingQuickCourseResolved = false;
+    profileState.pendingQuickPostId = "";
+    profileState.pendingQuickUploadedCount = 0;
+    profileState.pendingQuickAchievementsSaved = false;
+  }
+
+  function setQuickSaveBusy(busy) {
+    profileState.quickSaveInFlight = Boolean(busy);
+    if (!quick.saveReview) return;
+    quick.saveReview.disabled = Boolean(busy);
+    quick.saveReview.setAttribute("aria-busy", busy ? "true" : "false");
+    quick.saveReview.textContent = busy
+      ? "Saving..."
+      : (profileState.editingEntry ? "Save Changes" : "Save Memory");
+  }
+
   function setPhotoEditStatus(message) {
     setText(quick.photoEditStatus, message);
   }
@@ -215,8 +239,22 @@
     washington: "WA",
     "west virginia": "WV",
     wisconsin: "WI",
-    wyoming: "WY"
+    wyoming: "WY",
+    alberta: "AB",
+    "british columbia": "BC",
+    manitoba: "MB",
+    "new brunswick": "NB",
+    "newfoundland and labrador": "NL",
+    "nova scotia": "NS",
+    ontario: "ON",
+    "prince edward island": "PE",
+    quebec: "QC",
+    saskatchewan: "SK",
+    "northwest territories": "NT",
+    nunavut: "NU",
+    yukon: "YT"
   };
+  var canadianProvinceCodes = ["AB", "BC", "MB", "NB", "NL", "NS", "NT", "NU", "ON", "PE", "QC", "SK", "YT"];
 
   function courseVerificationLabel(course) {
     var hasPin = Number.isFinite(Number(course.latitude)) && Number.isFinite(Number(course.longitude));
@@ -1201,9 +1239,10 @@
     profileState.editingPhoto = null;
     profileState.baseReviewTags = [];
     profileState.reviewTags = [];
+    resetPendingQuickSave();
+    setQuickSaveBusy(false);
     clearReviewPhotoPreview();
     renderRibbonSuggestions([]);
-    if (quick.saveReview) quick.saveReview.textContent = "Save Memory";
     setQuickStatus("");
     setHidden(quick.backdrop, false);
     showQuickPanel("compose");
@@ -1215,6 +1254,8 @@
     profileState.editingEntry = null;
     profileState.editingPhoto = null;
     profileState.addingPhotoToEntry = null;
+    resetPendingQuickSave();
+    setQuickSaveBusy(false);
     if (profileState.quickPhotoPreviewUrl) {
       URL.revokeObjectURL(profileState.quickPhotoPreviewUrl);
       profileState.quickPhotoPreviewUrl = "";
@@ -1228,7 +1269,6 @@
     if (quick.reviewDate) quick.reviewDate.value = "";
     clearReviewPhotoPreview();
     if (quick.photoEditFile) quick.photoEditFile.value = "";
-    if (quick.saveReview) quick.saveReview.textContent = "Save Memory";
     setQuickStatus("");
     setPhotoEditStatus("");
   }
@@ -1524,7 +1564,7 @@
           name: name,
           city: course.city || "",
           state: course.state || "",
-          country: "United States"
+          country: course.country || ""
         }
       });
       return payload.candidates && payload.candidates[0] ? payload.candidates[0] : null;
@@ -1813,14 +1853,18 @@
       if (unchanged) return existingCourse.id || null;
     }
     var candidate = candidateStillMatches(profileState.courseCandidate) ? profileState.courseCandidate : null;
+    var state = quick.reviewState.value.trim();
+    var country = candidate && candidate.country
+      ? candidate.country
+      : (canadianProvinceCodes.includes(normalizeStateCode(state)) ? "Canada" : "United States");
     var payload = await api("/courses", {
       method: "POST",
       body: {
         golfer_id: profileState.editableGolfer.id,
         name: name,
         city: quick.reviewCity.value.trim(),
-        state: quick.reviewState.value.trim(),
-        country: "United States",
+        state: state,
+        country: country,
         latitude: candidate ? candidate.latitude : null,
         longitude: candidate ? candidate.longitude : null,
         verification_status: candidate ? "verified" : "manual",
@@ -1952,7 +1996,10 @@
     var linkedType = profileState.editingEntry
       ? linkedTypeForEntryKind(profileState.editingEntry.kind)
       : "memory";
-    for (var index = 0; index < files.length; index += 1) {
+    var startIndex = profileState.editingEntry
+      ? 0
+      : Math.min(profileState.pendingQuickUploadedCount, files.length);
+    for (var index = startIndex; index < files.length; index += 1) {
       setQuickStatus("Resizing photo " + (index + 1) + " of " + files.length + "...");
       var uploadFile = await cappedImageFile(files[index]);
       var path = [
@@ -1983,6 +2030,7 @@
           height: uploadFile.jgpHeight
         }
       });
+      if (!profileState.editingEntry) profileState.pendingQuickUploadedCount = index + 1;
     }
   }
 
@@ -2106,46 +2154,68 @@
 
   async function saveQuickReview() {
     setQuickStatus("Saving memory...");
-    var courseId = await createCourseFromReview();
+    var courseId;
+    if (!profileState.editingEntry && profileState.pendingQuickCourseResolved) {
+      courseId = profileState.pendingQuickCourseId;
+    } else {
+      courseId = await createCourseFromReview();
+      if (!profileState.editingEntry) {
+        profileState.pendingQuickCourseId = courseId;
+        profileState.pendingQuickCourseResolved = true;
+      }
+    }
     if (profileState.editingEntry) {
       await updateQuickEntry(courseId);
       return;
     }
-    var payload = await api("/posts", {
-      method: "POST",
-      body: {
-        golfer_id: profileState.editableGolfer.id,
-        course_id: courseId,
-        title: memoryTitle(),
-        entry_type: courseId ? "course_played" : "memory",
-        played_on: quick.reviewDate && quick.reviewDate.value || null,
-        story: quick.reviewStory.value.trim(),
-        private_note: quick.note.value.trim(),
-        tags: profileState.reviewTags,
-        round: reviewRoundDetails(),
-        tournament: reviewTournamentDetails()
-      }
-    });
+    var postBody = {
+      golfer_id: profileState.editableGolfer.id,
+      course_id: courseId,
+      title: memoryTitle(),
+      entry_type: courseId ? "course_played" : "memory",
+      played_on: quick.reviewDate && quick.reviewDate.value || null,
+      story: quick.reviewStory.value.trim(),
+      private_note: quick.note.value.trim(),
+      tags: profileState.reviewTags,
+      round: reviewRoundDetails(),
+      tournament: reviewTournamentDetails()
+    };
+    var payload;
+    if (profileState.pendingQuickPostId) {
+      payload = await api("/posts/" + profileState.pendingQuickPostId, {
+        method: "PATCH",
+        body: postBody
+      });
+    } else {
+      payload = await api("/posts", {
+        method: "POST",
+        body: postBody
+      });
+      profileState.pendingQuickPostId = payload.post.id;
+    }
     await uploadQuickPhoto(payload.post.id);
     var achievementTags = ["first birdie", "first eagle", "broke 100", "broke 90", "broke 80", "personal best", "tournament moment"];
-    await Promise.all(profileState.reviewTags.filter(function (tag) {
-      return achievementTags.includes(tag.toLowerCase());
-    }).map(function (tag) {
-      return api("/achievements", {
-        method: "POST",
-        body: {
-          golfer_id: profileState.editableGolfer.id,
-          post_id: payload.post.id,
-          course_id: courseId,
-          title: tag.replace(/\b\w/g, function (letter) { return letter.toUpperCase(); }),
-          achievement_type: tag,
-          achieved_on: quick.reviewDate && quick.reviewDate.value || null,
-          story: quick.reviewStory.value.trim(),
-          visibility: "private",
-          is_approved: false
-        }
-      });
-    }));
+    if (!profileState.pendingQuickAchievementsSaved) {
+      await Promise.all(profileState.reviewTags.filter(function (tag) {
+        return achievementTags.includes(tag.toLowerCase());
+      }).map(function (tag) {
+        return api("/achievements", {
+          method: "POST",
+          body: {
+            golfer_id: profileState.editableGolfer.id,
+            post_id: payload.post.id,
+            course_id: courseId,
+            title: tag.replace(/\b\w/g, function (letter) { return letter.toUpperCase(); }),
+            achievement_type: tag,
+            achieved_on: quick.reviewDate && quick.reviewDate.value || null,
+            story: quick.reviewStory.value.trim(),
+            visibility: "private",
+            is_approved: false
+          }
+        });
+      }));
+      profileState.pendingQuickAchievementsSaved = true;
+    }
     var stamps = [];
     if (courseId) {
       stamps.push({
@@ -2349,8 +2419,14 @@
       });
     if (quick.saveReview) {
       quick.saveReview.addEventListener("click", function () {
+        if (profileState.quickSaveInFlight) return;
+        setQuickSaveBusy(true);
         saveQuickReview().catch(function (error) {
-          setQuickStatus(error.message);
+          setQuickStatus(error.message === "Failed to fetch"
+            ? "The connection was interrupted after part of the memory saved. Tap Save Memory again to resume."
+            : error.message);
+        }).finally(function () {
+          setQuickSaveBusy(false);
         });
       });
     }
