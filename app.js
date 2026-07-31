@@ -29,7 +29,8 @@
     pendingQuickPostId: "",
     pendingQuickUploadedCount: 0,
     pendingQuickAchievementsSaved: false,
-    quickSaveInFlight: false
+    quickSaveInFlight: false,
+    quickAiInFlight: false
   };
   var quick = {
     open: document.getElementById("quick-add-open"),
@@ -47,6 +48,7 @@
     saveManual: document.getElementById("quick-save-manual"),
     copyAiPrompt: document.getElementById("quick-copy-ai-prompt"),
     draftAi: document.getElementById("quick-draft-ai"),
+    composeStatus: document.getElementById("quick-compose-status"),
     editCompose: document.getElementById("quick-edit-compose"),
     reviewCourse: document.getElementById("quick-review-course"),
     reviewCity: document.getElementById("quick-review-city"),
@@ -130,8 +132,21 @@
     if (node) node.hidden = Boolean(hidden);
   }
 
-  function setQuickStatus(message) {
-    setText(quick.status, message);
+  function setQuickStatus(message, state) {
+    [quick.status, quick.composeStatus].forEach(function (node) {
+      setText(node, message);
+      if (!node) return;
+      if (state) node.dataset.state = state;
+      else delete node.dataset.state;
+    });
+  }
+
+  function setQuickAiBusy(busy) {
+    profileState.quickAiInFlight = Boolean(busy);
+    if (!quick.draftAi) return;
+    quick.draftAi.disabled = Boolean(busy);
+    quick.draftAi.setAttribute("aria-busy", busy ? "true" : "false");
+    quick.draftAi.textContent = busy ? "Drafting with AI..." : "Draft with AI";
   }
 
   function resetPendingQuickSave() {
@@ -184,7 +199,8 @@
     var response = await fetch(config.passportApiBaseUrl + path, {
       method: options && options.method ? options.method : "GET",
       headers: authHeaders(),
-      body: options && options.body ? JSON.stringify(options.body) : undefined
+      body: options && options.body ? JSON.stringify(options.body) : undefined,
+      signal: options && options.signal ? options.signal : undefined
     });
     var payload = await response.json().catch(function () {
       return {};
@@ -1847,15 +1863,51 @@
     if (!profileState.me.profile.has_ai_access) {
       throw new Error("This account does not have built-in AI access.");
     }
-    setQuickStatus("Drafting with AI...");
-    var payload = await api("/ai/draft-entry", {
-      method: "POST",
-      body: {
-        golfer_id: profileState.editableGolfer.id,
-        note: quickDraftSourceNote()
+    var controller = new AbortController();
+    var startedAt = Date.now();
+    var lastProgressSecond = 0;
+    var progressTimer = window.setInterval(function () {
+      var elapsedSeconds = Math.floor((Date.now() - startedAt) / 1000);
+      if (elapsedSeconds < 10 || elapsedSeconds - lastProgressSecond < 10) return;
+      lastProgressSecond = elapsedSeconds;
+      var reassurance = elapsedSeconds >= 60
+        ? " This request will stop at 90 seconds if it does not finish."
+        : " Your story and photos are safe.";
+      setQuickStatus(
+        "Still drafting... " + elapsedSeconds + " seconds elapsed." + reassurance,
+        "working"
+      );
+    }, 1000);
+    var timeout = window.setTimeout(function () {
+      controller.abort();
+    }, 90000);
+
+    setQuickStatus(
+      "AI request sent. Drafting your memory now—please keep this window open.",
+      "working"
+    );
+    try {
+      var payload = await api("/ai/draft-entry", {
+        method: "POST",
+        signal: controller.signal,
+        body: {
+          golfer_id: profileState.editableGolfer.id,
+          note: quickDraftSourceNote()
+        }
+      });
+      setQuickStatus("AI draft received. Verifying the course details...", "working");
+      await prepareReview(payload.draft || {});
+    } catch (error) {
+      if (error && error.name === "AbortError") {
+        throw new Error(
+          "AI drafting took longer than 90 seconds and stopped. Your story and photos are still here—tap Draft with AI to retry, or save manually."
+        );
       }
-    });
-    await prepareReview(payload.draft || {});
+      throw error;
+    } finally {
+      window.clearInterval(progressTimer);
+      window.clearTimeout(timeout);
+    }
   }
 
   async function createCourseFromReview() {
@@ -2399,8 +2451,12 @@
     }
     if (quick.draftAi) {
       quick.draftAi.addEventListener("click", function () {
+        if (profileState.quickAiInFlight) return;
+        setQuickAiBusy(true);
         draftWithBuiltInAi().catch(function (error) {
-          setQuickStatus(error.message);
+          setQuickStatus(error.message, "error");
+        }).finally(function () {
+          setQuickAiBusy(false);
         });
       });
     }

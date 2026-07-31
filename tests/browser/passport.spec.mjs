@@ -129,6 +129,12 @@ async function mockApi(page, options = {}) {
       return route.fulfill({ json: { built_in_ai_configured: Boolean(options.ai) } });
     }
     if (path === "/ai/draft-entry" && options.ai) {
+      if (options.aiDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, options.aiDelayMs));
+      }
+      if (options.aiFailure) {
+        return route.fulfill({ status: 502, json: { error: "AI drafting is temporarily unavailable." } });
+      }
       return route.fulfill({
         json: {
           draft: {
@@ -319,14 +325,33 @@ test("private passport stays unavailable without owner membership", async ({ pag
 
 test("built-in AI only fills the owner review and finished preview", async ({ page }) => {
   await installSession(page);
-  await mockApi(page, { owner: true, ai: true });
+  await mockApi(page, { owner: true, ai: true, aiDelayMs: 500 });
   await page.goto("/Kara/");
   await page.locator("#quick-add-open").click();
   await page.locator("#quick-add-note").fill("A rough note for AI.");
   await page.locator("#quick-draft-ai").click();
+  await expect(page.locator("#quick-draft-ai")).toBeDisabled();
+  await expect(page.locator("#quick-draft-ai")).toHaveAttribute("aria-busy", "true");
+  await expect(page.locator("#quick-draft-ai")).toHaveText("Drafting with AI...");
+  await expect(page.locator("#quick-compose-status")).toContainText("AI request sent");
   await expect(page.locator("#quick-review-title")).toHaveValue("AI-polished memory");
   await expect(page.locator("#quick-finished-preview")).toContainText("A polished story awaiting owner review.");
   await expect(page.locator("#quick-review-publication")).toHaveValue("draft");
+  await expect(page.locator("#quick-draft-ai")).toBeEnabled();
+  await expect(page.locator("#quick-draft-ai")).toHaveAttribute("aria-busy", "false");
+});
+
+test("AI drafting failure stays visible and allows a retry", async ({ page }) => {
+  await installSession(page);
+  await mockApi(page, { owner: true, ai: true, aiDelayMs: 250, aiFailure: true });
+  await page.goto("/Kara/");
+  await page.locator("#quick-add-open").click();
+  await page.locator("#quick-add-note").fill("A rough note for AI.");
+  await page.locator("#quick-draft-ai").click();
+  await expect(page.locator("#quick-compose-status")).toContainText("AI drafting is temporarily unavailable.");
+  await expect(page.locator("#quick-compose-status")).toHaveAttribute("data-state", "error");
+  await expect(page.locator("#quick-draft-ai")).toBeEnabled();
+  await expect(page.locator("#quick-add-note")).toHaveValue("A rough note for AI.");
 });
 
 test("photo input is re-encoded to JPEG before storage upload", async ({ page }) => {

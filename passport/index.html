@@ -9,7 +9,7 @@
       content="A public Junior Golf Passport profile with approved courses, memories, achievements, photos, tournaments, and goals."
     >
     <meta name="robots" content="noindex">
-    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/styles.css?v=ai-draft-feedback-20260731">
   </head>
   <body class="profile-page generic-profile-page">
     <header class="site-header">
@@ -194,8 +194,9 @@
           <div class="quick-add-actions">
             <button class="button secondary" id="quick-save-manual" type="button">Save Manually</button>
             <button class="button secondary" id="quick-copy-ai-prompt" type="button">Copy Free AI Prompt</button>
-            <button class="button primary" id="quick-draft-ai" type="button">Draft with AI</button>
+            <button class="button primary" id="quick-draft-ai" type="button" aria-describedby="quick-compose-status">Draft with AI</button>
           </div>
+          <p class="quick-add-status quick-compose-status" id="quick-compose-status" role="status" aria-live="polite"></p>
         </div>
 
         <div class="quick-add-body" id="quick-review-panel" hidden>
@@ -301,6 +302,6 @@
     <script src="/assets/vendor/supabase.js"></script>
     <script src="/assets/vendor/supabase-global.js"></script>
     <script src="/config.js"></script>
-    <script src="/app.js?v=progressive-photo-fix-20260730"></script>
+    <script src="/app.js?v=ai-draft-feedback-20260731"></script>
   </body>
 </html>

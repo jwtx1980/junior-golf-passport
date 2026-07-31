@@ -1697,6 +1697,56 @@ main {
   margin-bottom: 0;
 }
 
+.quick-compose-status:empty {
+  display: none;
+}
+
+.quick-add-status[data-state="working"],
+.quick-add-status[data-state="error"] {
+  align-items: center;
+  border: 1px solid rgba(47, 109, 60, 0.22);
+  border-radius: 8px;
+  display: flex;
+  font-weight: 760;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 12px;
+}
+
+.quick-add-status[data-state="working"] {
+  background: var(--green-soft);
+  color: var(--green-dark);
+}
+
+.quick-add-status[data-state="working"]::before,
+.button[aria-busy="true"]::before {
+  animation: ai-draft-spin 0.8s linear infinite;
+  border: 3px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  content: "";
+  flex: 0 0 auto;
+  height: 16px;
+  width: 16px;
+}
+
+.button[aria-busy="true"] {
+  cursor: progress;
+  opacity: 1;
+}
+
+.quick-add-status[data-state="error"] {
+  background: #fff4f2;
+  border-color: #e1aaa3;
+  color: #8a2e23;
+}
+
+@keyframes ai-draft-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .goal-list strong,
 .goal-list span {
   display: block;
