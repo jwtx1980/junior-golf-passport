@@ -1,0 +1,66 @@
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Type-check Edge Function
+        run: deno task check:passport-api
+      - name: Check formatting
+        run: deno task fmt:check
+      - name: Test public privacy allowlists
+        run: deno task test
+      - name: Check frontend syntax
+        run: |
+          node --check app.js
+          node --check account/account.js
+          node tests/browser-smoke.mjs
+      - name: Install browser test dependencies
+        run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run real browser scenarios
+        run: npm run test:browser
+
+  api-integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.110.0
+      - name: Install API test dependencies
+        run: npm ci
+      - name: Start isolated Supabase stack
+        run: supabase start
+      - name: Start and test the Edge Function
+        shell: bash
+        run: |
+          set -a
+          source <(supabase status -o env)
+          set +a
+          supabase functions serve passport-api --no-verify-jwt > /tmp/passport-api.log 2>&1 &
+          for attempt in {1..45}; do
+            if curl --silent --fail "$API_URL/functions/v1/passport-api/features" > /dev/null; then
+              npm run test:api
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/passport-api.log
+          exit 1

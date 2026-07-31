@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Account | Junior Golf Passport</title>
+    <meta name="description" content="Sign in and manage your Junior Golf Passport account.">
+    <meta name="robots" content="noindex">
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body class="account-page">
+    <header class="site-header">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">JGP</span><span>Junior Golf Passport</span></a>
+      <nav aria-label="Primary"><a href="/">Home</a></nav>
+    </header>
+    <main class="account-shell">
+      <section class="account-intro">
+        <p class="eyebrow">Your account</p>
+        <h1>Sign in, then manage memories right on the passport.</h1>
+        <p>Account settings and private share links live here. Posts, photos, and stamps are edited on the golfer page.</p>
+      </section>
+
+      <form class="account-card" id="account-auth">
+        <h2>Sign in or create an account</h2>
+        <label><span>Email</span><input id="account-email" type="email" autocomplete="email" required></label>
+        <label><span>Password</span><input id="account-password" type="password" autocomplete="current-password"></label>
+        <label><span>Display name</span><input id="account-name" type="text" autocomplete="name"></label>
+        <div class="button-row">
+          <button class="button primary" id="account-sign-in" type="button">Sign In</button>
+          <button class="button secondary" id="account-sign-up" type="button">Create Account</button>
+          <button class="button secondary" id="account-magic" type="button">Email Magic Link</button>
+        </div>
+        <p id="account-auth-status" role="status" aria-live="polite"></p>
+      </form>
+
+      <section class="account-card" id="account-app" hidden>
+        <div class="account-card-heading">
+          <div><p class="eyebrow">Signed in</p><h2 id="account-heading">Your passports</h2></div>
+          <button class="button secondary" id="account-sign-out" type="button">Sign Out</button>
+        </div>
+        <div id="account-passports"></div>
+        <form class="account-create-passport" id="account-create">
+          <h3>Create a private passport</h3>
+          <label><span>Golfer name</span><input id="new-passport-name" type="text"></label>
+          <label><span>Home state</span><input id="new-passport-state" type="text"></label>
+          <button class="button primary" id="new-passport-save" type="button">Create Passport</button>
+        </form>
+        <hr>
+        <h3>Account settings</h3>
+        <label><span>Display name</span><input id="settings-name" type="text" autocomplete="name"></label>
+        <label><span>New password</span><input id="settings-password" type="password" autocomplete="new-password"></label>
+        <div class="button-row">
+          <button class="button primary" id="settings-save" type="button">Save Settings</button>
+        </div>
+        <p id="account-status" role="status" aria-live="polite"></p>
+      </section>
+    </main>
+    <script src="/assets/vendor/supabase.js"></script>
+    <script src="/assets/vendor/supabase-global.js"></script>
+    <script src="/config.js"></script>
+    <script src="/account/account.js"></script>
+  </body>
+</html>

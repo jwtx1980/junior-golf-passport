@@ -1,0 +1,13 @@
+{
+  "name": "junior-golf-passport",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:browser": "playwright test",
+    "test:api": "node tests/api-integration.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.62.1",
+    "@supabase/supabase-js": "2.111.0"
+  }
+}

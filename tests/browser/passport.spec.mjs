@@ -1,0 +1,324 @@
+import { expect, test } from "@playwright/test";
+
+const apiOrigin = "https://znstslovujtpmydnrcxf.functions.supabase.co";
+const golfer = {
+  id: "00000000-0000-4000-8000-000000000001",
+  slug: "kara",
+  display_name: "Kara Walker",
+  headline: "Junior golfer",
+  bio: "A parent-managed golf scrapbook.",
+  home_state: "Texas",
+  passport_mode: "link_only"
+};
+const course = {
+  id: "00000000-0000-4000-8000-000000000010",
+  name: "Grand Bear Golf Club",
+  city: "Saucier",
+  state: "Mississippi",
+  country: "United States",
+  latitude: 30.63,
+  longitude: -89.14,
+  verification_status: "verified"
+};
+const posts = [
+  {
+    id: "00000000-0000-4000-8000-000000000101",
+    title: "Grand Bear memory",
+    story: "A shared golf memory.",
+    played_on: "2026-06-01",
+    entry_type: "course_played",
+    tags: ["new state"],
+    publication_status: "shared",
+    published_at: "2026-06-02T00:00:00Z",
+    course,
+    round: { score: 91, holes: 18, tees: "Forward" },
+    achievements: []
+  },
+  {
+    id: "00000000-0000-4000-8000-000000000102",
+    title: "Return to Grand Bear",
+    story: "Another day at the same course.",
+    played_on: "2026-07-01",
+    entry_type: "round",
+    tags: [],
+    publication_status: "shared",
+    published_at: "2026-07-02T00:00:00Z",
+    course,
+    round: { score: 88, holes: 18, tees: "Forward" },
+    achievements: []
+  }
+];
+
+function bundle(owner = false, options = {}) {
+  const bundlePosts = options.posts || posts;
+  return {
+    golfer,
+    owner,
+    posts: bundlePosts,
+    photos: options.photos || [],
+    achievements: [],
+    goals: [],
+    stamps: [{
+      id: "00000000-0000-4000-8000-000000000201",
+      post_id: bundlePosts[0].id,
+      stamp_type: "passport",
+      label: "Mississippi passport stamp",
+      x_percent: 82,
+      y_percent: 18,
+      scale: 1,
+      rotation: -8,
+      layer_order: 0,
+      is_visible: true
+    }]
+  };
+}
+
+async function mockApi(page, options = {}) {
+  await page.route(`${apiOrigin}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\/passport-api/, "");
+    if (path === "/passports/share/valid-share-token") {
+      return route.fulfill({ json: bundle(false, options) });
+    }
+    if (path === "/passports/kara") {
+      if (options.owner) return route.fulfill({ json: bundle(true, options) });
+      return route.fulfill({ status: 404, json: { error: "Passport not found" } });
+    }
+    if (path === "/passports/public-golfer") {
+      return route.fulfill({
+        json: { ...bundle(false, options), golfer: { ...golfer, slug: "public-golfer", passport_mode: "public" } }
+      });
+    }
+    if (path === "/passports/private-golfer") {
+      return route.fulfill({ status: 404, json: { error: "Passport not found" } });
+    }
+    if (path === "/me") {
+      return route.fulfill({
+        json: {
+          profile: {
+            id: "00000000-0000-4000-8000-000000000301",
+            role: options.admin ? "admin" : "owner",
+            has_ai_access: Boolean(options.ai),
+            must_change_password: false
+          },
+          golfers: options.owner ? [{ member_role: "owner", golfers: golfer }] : []
+        }
+      });
+    }
+    if (path === "/features") {
+      return route.fulfill({ json: { built_in_ai_configured: Boolean(options.ai) } });
+    }
+    if (path === "/ai/draft-entry" && options.ai) {
+      return route.fulfill({
+        json: {
+          draft: {
+            title: "AI-polished memory",
+            story: "A polished story awaiting owner review.",
+            course: { name: "Grand Bear Golf Club", city: "Saucier", state: "Mississippi" },
+            tags: ["personal best"]
+          }
+        }
+      });
+    }
+    if (path === "/courses/lookup") return route.fulfill({ status: 404, json: { error: "No match" } });
+    if (path === "/courses" && route.request().method() === "POST") {
+      return route.fulfill({ status: 201, json: { course: { id: course.id } } });
+    }
+    if (path === "/posts" && route.request().method() === "POST") {
+      return route.fulfill({ status: 201, json: { post: { id: posts[0].id, publication_status: "draft" } } });
+    }
+    if (path === "/photos" && route.request().method() === "POST") {
+      if (options.onPhotoMutation) options.onPhotoMutation("create");
+      return route.fulfill({ status: 201, json: { photo: { id: "new-photo" } } });
+    }
+    if (/^\/posts\/[^/]+\/unpublish$/.test(path) && route.request().method() === "POST") {
+      return route.fulfill({ json: { post: { publication_status: "draft" } } });
+    }
+    if (/^\/entries\/photos\/[^/]+$/.test(path) && route.request().method() === "DELETE") {
+      if (options.onPhotoMutation) options.onPhotoMutation("delete");
+      return route.fulfill({ json: { deleted: true } });
+    }
+    if (/^\/posts\/[^/]+\/stamps$/.test(path) && route.request().method() === "PUT") {
+      if (options.onStampSave) options.onStampSave(JSON.parse(route.request().postData() || "{}"));
+      return route.fulfill({ json: JSON.parse(route.request().postData() || "{}") });
+    }
+    return route.fulfill({ status: 404, json: { error: "Not mocked" } });
+  });
+}
+
+async function installSession(page) {
+  await page.addInitScript(() => {
+    localStorage.setItem("sb-znstslovujtpmydnrcxf-auth-token", JSON.stringify({
+      access_token: "test-access-token",
+      refresh_token: "test-refresh-token",
+      expires_at: Math.floor(Date.now() / 1000) + 3600,
+      expires_in: 3600,
+      token_type: "bearer",
+      user: {
+        id: "00000000-0000-4000-8000-000000000301",
+        aud: "authenticated",
+        role: "authenticated",
+        email: "parent@example.test"
+      }
+    }));
+  });
+}
+
+test("anonymous direct visit cannot discover a link-only passport", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/Kara/");
+  await expect(page.getByText("Passport unavailable")).toBeVisible();
+  await expect(page.locator("#edit-mode-bar")).toBeHidden();
+  await expect(page.locator("#quick-add-open")).toBeHidden();
+  await expect(page.locator("#profile-owner-form")).toBeHidden();
+});
+
+test("valid share link shows shared posts without owner controls", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/Kara/?share=valid-share-token");
+  await expect(page.getByRole("heading", { name: "Grand Bear memory" })).toBeVisible();
+  await expect(page.getByText("Private rough note")).toHaveCount(0);
+  await expect(page.locator("#profile-edit-open")).toBeHidden();
+  await expect(page.locator(".memory-post-stamp").first()).toBeVisible();
+});
+
+test("public course filter is URL-addressable and keeps the chronological feed", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/passport/?golfer=public-golfer");
+  await expect(page.locator(".scrapbook-feed .memory-post")).toHaveCount(2);
+  await page.locator("[data-course-key]").first().click();
+  await expect(page).toHaveURL(/course=/);
+  await expect(page.locator(".scrapbook-feed .memory-post")).toHaveCount(2);
+  await expect(page.locator(".course-date-links a")).toHaveCount(2);
+});
+
+test("one-post course selection opens that post directly", async ({ page }) => {
+  await page.addInitScript(() => {
+    Element.prototype.scrollIntoView = function () {
+      window.__jgpScrolledTo = this.id;
+    };
+  });
+  await mockApi(page, { posts: [posts[0]] });
+  await page.goto("/passport/?golfer=public-golfer");
+  await page.locator("[data-course-key]").first().click();
+  await expect.poll(() => page.evaluate(() => window.__jgpScrolledTo)).toBe(`post-${posts[0].id}`);
+});
+
+test("member sees owner controls and complete editor; profile photo opens controls", async ({ page }) => {
+  await installSession(page);
+  await mockApi(page, { owner: true });
+  await page.goto("/Kara/");
+  await expect(page.locator("#edit-mode-bar")).toBeVisible();
+  await expect(page.locator("#profile-edit-open")).toBeVisible();
+  await expect(page.locator("#profile-sign-out")).toBeVisible();
+  await page.locator("#profile-photo-button").click();
+  await expect(page.locator("#profile-owner-form")).toBeVisible();
+  await page.locator("#profile-photo-modal-close").click();
+  await page.locator("#quick-add-open").click();
+  await expect(page.locator("#quick-add-photo")).toHaveAttribute("multiple", "");
+  await expect(page.locator("#quick-review-score")).toBeAttached();
+  await expect(page.locator("#quick-review-event")).toBeAttached();
+});
+
+test("admin without membership gets no internal editing surface", async ({ page }) => {
+  await installSession(page);
+  await mockApi(page, { admin: true });
+  await page.goto("/Kara/");
+  await expect(page.getByText("Passport unavailable")).toBeVisible();
+  await expect(page.locator("#quick-add-open")).toBeHidden();
+});
+
+test("private passport stays unavailable without owner membership", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/passport/?golfer=private-golfer");
+  await expect(page.getByText("Passport unavailable")).toBeVisible();
+  await expect(page.locator("#quick-add-open")).toBeHidden();
+});
+
+test("built-in AI only fills the owner review and finished preview", async ({ page }) => {
+  await installSession(page);
+  await mockApi(page, { owner: true, ai: true });
+  await page.goto("/Kara/");
+  await page.locator("#quick-add-open").click();
+  await page.locator("#quick-add-note").fill("A rough note for AI.");
+  await page.locator("#quick-draft-ai").click();
+  await expect(page.locator("#quick-review-title")).toHaveValue("AI-polished memory");
+  await expect(page.locator("#quick-finished-preview")).toContainText("A polished story awaiting owner review.");
+  await expect(page.locator("#quick-review-publication")).toHaveValue("draft");
+});
+
+test("photo input is re-encoded to JPEG before storage upload", async ({ page }) => {
+  await installSession(page);
+  await mockApi(page, { owner: true });
+  let uploadBody = "";
+  await page.route("https://znstslovujtpmydnrcxf.supabase.co/storage/v1/object/**", async (route) => {
+    uploadBody = route.request().postDataBuffer()?.toString("latin1") || "";
+    await route.fulfill({ status: 200, json: { Key: "test/photo.jpg" } });
+  });
+  await page.goto("/Kara/");
+  await page.locator("#quick-add-open").click();
+  await page.locator("#quick-add-note").fill("A memory with a photo.");
+  await page.locator("#quick-add-photo").setInputFiles({
+    name: "camera.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64"
+    )
+  });
+  await page.locator("#quick-save-manual").click();
+  await expect(page.locator("#quick-review-panel")).toBeVisible();
+  await page.locator("#quick-save-review").click();
+  await expect.poll(() => uploadBody).toContain("Content-Type: image/jpeg");
+  expect(uploadBody).toContain('filename="camera.jpg"');
+});
+
+test("keyboard movement persists percentage-based stamp coordinates", async ({ page }) => {
+  await installSession(page);
+  let saved = null;
+  await mockApi(page, { owner: true, onStampSave: (body) => { saved = body; } });
+  await page.goto("/Kara/");
+  const stamp = page.locator(".memory-post-stamp.is-draggable").first();
+  await stamp.focus();
+  await stamp.press("ArrowRight");
+  await expect.poll(() => saved?.stamps?.[0]?.x_percent).toBe(83);
+  await expect(stamp).toHaveAttribute("aria-label", /stamp/i);
+});
+
+test("owner can replace a photo and the old photo is deleted", async ({ page }) => {
+  await installSession(page);
+  const mutations = [];
+  await mockApi(page, {
+    owner: true,
+    photos: [{
+      id: "old-photo",
+      post_id: posts[0].id,
+      linked_type: "memory",
+      image_url: "/assets/junior-golf-hero.png",
+      caption: "Old photo",
+      is_cover: true,
+      display_order: 0
+    }],
+    onPhotoMutation: (value) => mutations.push(value)
+  });
+  await page.route("https://znstslovujtpmydnrcxf.supabase.co/storage/v1/object/**", (route) =>
+    route.fulfill({ status: 200, json: { Key: "test/replacement.jpg" } })
+  );
+  await page.goto("/Kara/");
+  await page.getByRole("button", { name: "Edit Photo" }).first().click();
+  await page.locator("#quick-photo-edit-file").setInputFiles({
+    name: "replacement.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64"
+    )
+  });
+  await page.locator("#quick-photo-edit-save").click();
+  await expect.poll(() => mutations).toEqual(["create", "delete"]);
+});
+
+test("dashboard route returns to the account surface", async ({ page }) => {
+  await page.goto("/dashboard/");
+  await expect(page).toHaveURL(/\/account\//);
+});

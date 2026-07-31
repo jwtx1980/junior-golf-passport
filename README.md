@@ -19,28 +19,28 @@ http://127.0.0.1:8766/
 ## Pages
 
 - `/` - Kara-first public homepage
-- `/golfers/` - public golfer directory, currently listing Kara Walker
-- `/Kara/` - Kara Walker's public passport
+- `/golfers/` - searchable directory of public passports (link-only passports are excluded)
+- `/Kara/` - Kara Walker's link-only passport and owner editing surface
 - `/Kara/map/` - interactive golfed states map
-- `/passport/?golfer=slug` - generic public passport page for any approved
-  public or unlisted golfer profile
-- `/dashboard/` - authenticated dashboard for manual logging, free prompt-based AI, and built-in AI access
+- `/passport/?golfer=slug` - generic passport page for public slugs or complete
+  tokenized share links
+- `/account/` - authentication, account settings, managed passports, visibility, and share links
+- `/dashboard/` - compatibility redirect to `/account/`
 - `/privacy/` - privacy policy draft
 - `/terms/` - terms draft
 - `/support/` - support page
 
 ## Build Direction
 
-The public site should stay centered on Kara's approved passport content.
-Editing belongs in the authenticated `/dashboard/`.
+The public site stays centered on intentionally shared scrapbook posts. Editing
+is inline on an owned golfer page; `/account/` is for account-level settings.
 
 Current stack:
 
 - Auth: Supabase Auth with email/password sign in and email magic-link support
-- Database: Supabase tables for golfers, courses, rounds, achievements, tournaments, photos, and memories
+- Database: Supabase tables for golfers, courses, canonical scrapbook posts (`memories`), linked golf details, photos, stamps, and share tokens
 - Goals: public/private goal tracking for passport milestones
-- Dashboard: private entry creation/editing, password-change enforcement,
-  selected-golfer public links, and a passport snapshot of saved/public/draft/pinned content
+- Editing: owner controls, three-step quick add, publishing, photos, and movable stamps on the golfer page
 - Photos: Supabase Storage with dashboard upload, metadata review, and signed public reads
 - AI helper: Supabase Edge Function with free pasted-JSON validation and paid/entitled OpenAI path
 - Course verification: manual coordinates plus optional server-side Google Places lookup
@@ -67,6 +67,22 @@ Local checks:
 deno task check:passport-api
 deno task check:bootstrap-account
 deno task fmt:check
+npm ci
+npx playwright install chromium
+npm run test:browser
+```
+
+CI also starts an isolated Supabase stack and runs `npm run test:api` to verify
+unauthorized and non-member writes, draft/publish transitions, share-token
+revocation, and stamp validation.
+
+Before a production migration, make a local data-and-storage export (the output
+is ignored by git):
+
+```powershell
+$env:SUPABASE_URL="https://PROJECT_REF.supabase.co"
+$env:SUPABASE_SERVICE_ROLE_KEY="..."
+node scripts/backup-production.mjs
 ```
 
 Deploy database migrations:
@@ -86,9 +102,20 @@ Live API endpoints include:
 ```text
 GET  /me
 GET  /features
-GET  /golfers/:slug/public
+GET  /passports
+GET  /passports/:slug
+GET  /passports/share/:token
+GET  /media/photos/:id
 GET  /dashboard/golfers
 GET  /dashboard/golfers/:id/entries
+POST /passports/:golferId/share-tokens
+POST /passports/:golferId/share-tokens/:tokenId/revoke
+POST /posts
+PATCH /posts/:id
+POST /posts/:id/publish
+POST /posts/:id/unpublish
+DELETE /posts/:id
+PUT  /posts/:id/stamps
 POST /golfers
 PATCH /golfers/:id
 POST /courses

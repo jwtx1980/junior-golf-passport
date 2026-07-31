@@ -1,0 +1,84 @@
+import {
+  safeGolfer,
+  safePhoto,
+  safePost,
+  safeRound,
+  safeTournament,
+} from "../supabase/functions/passport-api/privacy.ts";
+import { assertEquals, assertFalse } from "jsr:@std/assert@1";
+
+Deno.test("public golfer allowlist excludes private and account fields", () => {
+  const result = safeGolfer({
+    id: "golfer-id",
+    slug: "kara",
+    display_name: "Kara Walker",
+    home_state: "Texas",
+    passport_mode: "link_only",
+    created_by: "private-user",
+    exact_home_city: "Paris",
+    age: 13,
+    email: "private@example.com",
+  });
+  assertEquals(result.display_name, "Kara Walker");
+  assertEquals(result.home_state, "Texas");
+  assertFalse("created_by" in result);
+  assertFalse("exact_home_city" in result);
+  assertFalse("age" in result);
+  assertFalse("email" in result);
+});
+
+Deno.test("public post allowlist excludes raw notes and creator metadata", () => {
+  const result = safePost({
+    id: "post-id",
+    title: "Kona memory",
+    story: "A shared story",
+    raw_note: "Private rough note",
+    created_by: "private-user",
+    golfer_id: "private-linkage",
+    publication_status: "shared",
+  });
+  assertEquals(result.title, "Kona memory");
+  assertFalse("raw_note" in result);
+  assertFalse("created_by" in result);
+  assertFalse("golfer_id" in result);
+});
+
+Deno.test("photo response exposes a media URL without a storage path", () => {
+  const result = safePhoto({
+    id: "photo-id",
+    storage_path: "golfer/private/original.jpg",
+    uploaded_by: "private-user",
+    caption: "After the round",
+    post_id: "post-id",
+  }, "https://example.test/passport-api");
+  assertEquals(result.image_url, "https://example.test/passport-api/media/photos/photo-id");
+  assertFalse("storage_path" in result);
+  assertFalse("uploaded_by" in result);
+});
+
+Deno.test("linked golf details omit row, post, golfer, and creator identifiers", () => {
+  const round = safeRound({
+    id: "round-id",
+    post_id: "post-id",
+    golfer_id: "golfer-id",
+    created_by: "creator-id",
+    played_on: "2026-07-30",
+    score: 44,
+    holes: 9,
+    tees: "Forward",
+  });
+  const tournament = safeTournament({
+    id: "tournament-id",
+    post_id: "post-id",
+    golfer_id: "golfer-id",
+    created_by: "creator-id",
+    event_name: "Junior Open",
+    finish: "Second",
+  });
+  for (const result of [round, tournament]) {
+    assertFalse("id" in result!);
+    assertFalse("post_id" in result!);
+    assertFalse("golfer_id" in result!);
+    assertFalse("created_by" in result!);
+  }
+});

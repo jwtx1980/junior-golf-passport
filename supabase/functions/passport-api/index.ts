@@ -1,4 +1,15 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+  safeAchievement,
+  safeCourse,
+  safeGoal,
+  safeGolfer,
+  safePhoto,
+  safePost,
+  safeRound,
+  safeStamp,
+  safeTournament,
+} from "./privacy.ts";
 
 type ApiUser = {
   id: string;
@@ -174,12 +185,16 @@ function jsonResponse(status: number, payload: unknown) {
 }
 
 async function readJson(req: Request) {
+  const declaredLength = Number(req.headers.get("content-length") || 0);
+  if (declaredLength > 262_144) throw new ApiError(413, "Request body is too large");
+  let body: unknown;
   try {
-    const body = await req.json();
-    return body && typeof body === "object" ? body as Record<string, unknown> : {};
+    body = await req.json();
   } catch {
     throw new ApiError(400, "Invalid JSON request");
   }
+  if (JSON.stringify(body).length > 262_144) throw new ApiError(413, "Request body is too large");
+  return body && typeof body === "object" ? body as Record<string, unknown> : {};
 }
 
 async function requireUser(req: Request): Promise<ApiUser> {
@@ -242,12 +257,23 @@ async function requireEditableGolfer(userId: string, golferId: string) {
 
 function cleanString(value: unknown, fallback = "") {
   const text = typeof value === "string" ? value.trim() : "";
+  if (text.length > 10_000) throw new ApiError(400, "Text field is too long");
   return text || fallback;
 }
 
 function cleanNullableString(value: unknown) {
   const text = cleanString(value);
   return text || null;
+}
+
+function limitedString(value: unknown, max: number, field: string, fallback = "") {
+  const text = cleanString(value, fallback);
+  if (text.length > max) throw new ApiError(400, `${field} must be ${max} characters or fewer`);
+  return text;
+}
+
+function limitedNullableString(value: unknown, max: number, field: string) {
+  return limitedString(value, max, field) || null;
 }
 
 function cleanDate(value: unknown) {
@@ -268,6 +294,15 @@ function cleanBoolean(value: unknown, fallback = false) {
 function cleanVisibility(value: unknown) {
   const text = cleanString(value, "private");
   return ["public", "unlisted", "private"].includes(text) ? text : "private";
+}
+
+function cleanPassportMode(value: unknown) {
+  const text = cleanString(value, "private").replace("-", "_");
+  return ["public", "link_only", "private"].includes(text) ? text : "private";
+}
+
+function cleanPublicationStatus(value: unknown) {
+  return cleanString(value) === "shared" ? "shared" : "draft";
 }
 
 function cleanEntryType(value: unknown) {
@@ -308,7 +343,7 @@ function cleanGoalStatus(value: unknown) {
 
 function stringArray(value: unknown) {
   if (!Array.isArray(value)) return [];
-  return value.map((item) => cleanString(item)).filter(Boolean).slice(0, 12);
+  return value.map((item) => limitedString(item, 64, "Tag")).filter(Boolean).slice(0, 12);
 }
 
 function addressComponent(place: Record<string, unknown>, type: string) {
@@ -331,7 +366,9 @@ function normalizePlaceCandidate(place: Record<string, unknown>): CourseLookupCa
     : {};
   const state = addressComponent(place, "administrative_area_level_1");
   const photos = Array.isArray(place.photos) ? place.photos as Array<Record<string, unknown>> : [];
-  const photo_name = photos.length > 0 && photos[0].name ? cleanNullableString(photos[0].name) : null;
+  const photo_name = photos.length > 0 && photos[0].name
+    ? cleanNullableString(photos[0].name)
+    : null;
 
   return {
     name: displayName || cleanString(place.formattedAddress),
@@ -350,12 +387,15 @@ function normalizePlaceCandidate(place: Record<string, unknown>): CourseLookupCa
   };
 }
 
-async function fetchAndStoreCoursePhoto(courseId: string, photoName: string): Promise<string | null> {
+async function fetchAndStoreCoursePhoto(
+  courseId: string,
+  photoName: string,
+): Promise<string | null> {
   const apiKey = optionalEnv("GOOGLE_PLACES_API_KEY") || optionalEnv("GOOGLE_MAPS_API_KEY");
   if (!apiKey) return null;
   try {
     const response = await fetch(
-      `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=1200&key=${apiKey}`
+      `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=1200&key=${apiKey}`,
     );
     if (!response.ok) return null;
     const contentType = response.headers.get("content-type") || "image/jpeg";
@@ -378,12 +418,15 @@ async function fetchAndStoreCoursePhoto(courseId: string, photoName: string): Pr
   }
 }
 
-async function fetchCoursePhotoByPlaceId(courseId: string, placeId: string): Promise<string | null> {
+async function fetchCoursePhotoByPlaceId(
+  courseId: string,
+  placeId: string,
+): Promise<string | null> {
   const apiKey = optionalEnv("GOOGLE_PLACES_API_KEY") || optionalEnv("GOOGLE_MAPS_API_KEY");
   if (!apiKey) return null;
   try {
     const response = await fetch(
-      `https://places.googleapis.com/v1/places/${placeId}?fields=photos&key=${apiKey}`
+      `https://places.googleapis.com/v1/places/${placeId}?fields=photos&key=${apiKey}`,
     );
     if (!response.ok) return null;
     const data = await response.json().catch(() => ({}));
@@ -407,7 +450,9 @@ async function handleBackfillCoursePhotos(req: Request) {
   if (error) throw new ApiError(500, error.message);
   const results: Array<{ id: string; name: string; ok: boolean }> = [];
   for (const course of courses || []) {
-    const url = await fetchCoursePhotoByPlaceId(course.id, course.source_place_id).catch(() => null);
+    const url = await fetchCoursePhotoByPlaceId(course.id, course.source_place_id).catch(() =>
+      null
+    );
     results.push({ id: course.id, name: course.name, ok: Boolean(url) });
   }
   return jsonResponse(200, { results });
@@ -469,7 +514,7 @@ async function handlePasswordUpdated(req: Request) {
 async function handleUpdateMe(req: Request) {
   const { user } = await requireReadyUser(req);
   const body = await readJson(req);
-  const displayName = cleanString(body.display_name);
+  const displayName = limitedString(body.display_name, 80, "Golfer name");
   if (!displayName) throw new ApiError(400, "Display name is required");
 
   const { data, error } = await adminClient()
@@ -493,76 +538,8 @@ function handleFeatures() {
   });
 }
 
-async function handlePublicGolfer(slug: string) {
-  const { data: golfer, error } = await adminClient()
-    .from("golfers")
-    .select("*")
-    .eq("slug", slug)
-    .in("visibility", ["public", "unlisted"])
-    .maybeSingle();
-
-  if (error) throw new ApiError(500, error.message);
-  if (!golfer) throw new ApiError(404, "Golfer not found");
-
-  const [rounds, memories, achievements, tournaments, photos, goals] = await Promise.all([
-    adminClient()
-      .from("rounds")
-      .select("*,courses(*)")
-      .eq("golfer_id", golfer.id)
-      .eq("is_approved", true)
-      .in("visibility", ["public", "unlisted"])
-      .order("played_on", { ascending: false }),
-    adminClient()
-      .from("memories")
-      .select("*,courses(*)")
-      .eq("golfer_id", golfer.id)
-      .eq("is_approved", true)
-      .in("visibility", ["public", "unlisted"])
-      .order("created_at", { ascending: false }),
-    adminClient()
-      .from("achievements")
-      .select("*,courses(*)")
-      .eq("golfer_id", golfer.id)
-      .eq("is_approved", true)
-      .in("visibility", ["public", "unlisted"])
-      .order("created_at", { ascending: false }),
-    adminClient()
-      .from("tournaments")
-      .select("*,courses(*)")
-      .eq("golfer_id", golfer.id)
-      .eq("is_approved", true)
-      .in("visibility", ["public", "unlisted"])
-      .order("played_on", { ascending: false }),
-    adminClient()
-      .from("photos")
-      .select("*")
-      .eq("golfer_id", golfer.id)
-      .eq("is_approved", true)
-      .in("visibility", ["public", "unlisted"])
-      .order("created_at", { ascending: false }),
-    adminClient()
-      .from("goals")
-      .select("*")
-      .eq("golfer_id", golfer.id)
-      .eq("is_approved", true)
-      .in("visibility", ["public", "unlisted"])
-      .order("sort_order", { ascending: true })
-      .order("created_at", { ascending: false }),
-  ]);
-
-  for (const result of [rounds, memories, achievements, tournaments, photos, goals]) {
-    if (result.error) throw new ApiError(500, result.error.message);
-  }
-
-  return jsonResponse(200, {
-    golfer,
-    rounds: rounds.data || [],
-    memories: memories.data || [],
-    achievements: achievements.data || [],
-    tournaments: tournaments.data || [],
-    photos: await addSignedPhotoUrls(photos.data || []),
-    goals: goals.data || [],
-  });
+async function handlePublicGolfer(req: Request, slug: string) {
+  return handlePassportBySlug(req, slug);
 }
 
 async function handleDashboardGolfers(req: Request) {
@@ -575,7 +552,7 @@ async function dashboardGolfers(userId: string, profile: Profile) {
   if (profile.role === "admin") {
     const { data, error } = await adminClient()
       .from("golfers")
-      .select("id,slug,display_name,headline,bio,home_state,visibility")
+      .select("id,slug,display_name,headline,bio,home_state,visibility,passport_mode")
       .order("display_name", { ascending: true });
 
     if (error) throw new ApiError(500, error.message);
@@ -587,7 +564,9 @@ async function dashboardGolfers(userId: string, profile: Profile) {
 
   const { data, error } = await adminClient()
     .from("golfer_members")
-    .select("member_role,golfers(id,slug,display_name,headline,bio,home_state,visibility)")
+    .select(
+      "member_role,golfers(id,slug,display_name,headline,bio,home_state,visibility,passport_mode)",
+    )
     .eq("user_id", userId);
 
   if (error) throw new ApiError(500, error.message);
@@ -656,7 +635,7 @@ async function handleDashboardEntries(req: Request, golferId: string) {
 async function handleCreateGolfer(req: Request) {
   const { user } = await requireReadyUser(req);
   const body = await readJson(req);
-  const displayName = cleanString(body.display_name);
+  const displayName = limitedString(body.display_name, 80, "Golfer name");
   const slug = cleanString(body.slug)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -674,9 +653,14 @@ async function handleCreateGolfer(req: Request) {
         "Courses played, memories made, milestones earned.",
       bio: cleanNullableString(body.bio),
       home_state: cleanNullableString(body.home_state),
-      visibility: cleanVisibility(body.visibility),
+      visibility: cleanPassportMode(body.passport_mode || body.visibility) === "public"
+        ? "public"
+        : cleanPassportMode(body.passport_mode || body.visibility) === "link_only"
+        ? "unlisted"
+        : "private",
+      passport_mode: cleanPassportMode(body.passport_mode || body.visibility),
     })
-    .select("*")
+    .select("id,slug,display_name,headline,bio,home_state,visibility,passport_mode")
     .single();
 
   if (error) {
@@ -703,20 +687,26 @@ async function handleUpdateGolfer(req: Request, golferId: string) {
   await requireEditableGolfer(user.id, id);
 
   const body = await readJson(req);
-  const displayName = cleanString(body.display_name);
+  const displayName = limitedString(body.display_name, 80, "Golfer name");
   if (!displayName) throw new ApiError(400, "Golfer name is required");
 
+  const passportMode = cleanPassportMode(body.passport_mode || body.visibility);
   const { data, error } = await adminClient()
     .from("golfers")
     .update({
       display_name: displayName,
-      headline: cleanNullableString(body.headline),
-      bio: cleanNullableString(body.bio),
-      home_state: cleanNullableString(body.home_state),
-      visibility: cleanVisibility(body.visibility),
+      headline: limitedNullableString(body.headline, 160, "Headline"),
+      bio: limitedNullableString(body.bio, 1200, "Biography"),
+      home_state: limitedNullableString(body.home_state, 40, "Home state"),
+      visibility: passportMode === "public"
+        ? "public"
+        : passportMode === "link_only"
+        ? "unlisted"
+        : "private",
+      passport_mode: passportMode,
     })
     .eq("id", id)
-    .select("*")
+    .select("id,slug,display_name,headline,bio,home_state,visibility,passport_mode")
     .single();
 
   if (error) throw new ApiError(500, error.message);
@@ -759,8 +749,12 @@ async function upsertCourse(body: Record<string, unknown>) {
 }
 
 async function handleCreateCourse(req: Request) {
-  await requireReadyUser(req);
-  const course = await upsertCourse(await readJson(req));
+  const { user } = await requireReadyUser(req);
+  const body = await readJson(req);
+  const golferId = cleanString(body.golfer_id);
+  if (!golferId) throw new ApiError(400, "golfer_id is required");
+  await requireEditableGolfer(user.id, golferId);
+  const course = await upsertCourse(body);
   return jsonResponse(201, { course });
 }
 
@@ -768,7 +762,8 @@ async function handleLookupCourse(req: Request) {
   const { user } = await requireReadyUser(req);
   const body = await readJson(req);
   const golferId = cleanString(body.golfer_id);
-  if (golferId) await requireEditableGolfer(user.id, golferId);
+  if (!golferId) throw new ApiError(400, "golfer_id is required");
+  await requireEditableGolfer(user.id, golferId);
 
   const query = cleanString(body.query) ||
     [
@@ -852,9 +847,8 @@ async function handleCreateMemory(req: Request) {
   if (!golferId) throw new ApiError(400, "golfer_id is required");
   await requireEditableGolfer(user.id, golferId);
 
-  const title = cleanString(body.title);
+  const title = limitedString(body.title, 160, "Title");
   if (!title) throw new ApiError(400, "Title is required");
-
   const { data, error } = await adminClient()
     .from("memories")
     .insert({
@@ -867,8 +861,10 @@ async function handleCreateMemory(req: Request) {
       story: cleanNullableString(body.story),
       raw_note: cleanNullableString(body.raw_note),
       tags: stringArray(body.tags),
-      visibility: cleanVisibility(body.visibility),
-      is_approved: cleanBoolean(body.is_approved),
+      publication_status: "draft",
+      published_at: null,
+      visibility: "private",
+      is_approved: false,
       created_by: user.id,
     })
     .select("*,courses(*)")
@@ -885,8 +881,15 @@ async function handleCreateAchievement(req: Request) {
   if (!golferId) throw new ApiError(400, "golfer_id is required");
   await requireEditableGolfer(user.id, golferId);
 
-  const title = cleanString(body.title);
+  const title = limitedString(body.title, 160, "Title");
   if (!title) throw new ApiError(400, "Title is required");
+  const postId = cleanNullableString(body.post_id);
+  if (postId) {
+    const { data: post, error: postError } = await adminClient().from("memories")
+      .select("id").eq("id", postId).eq("golfer_id", golferId).maybeSingle();
+    if (postError) throw new ApiError(500, postError.message);
+    if (!post) throw new ApiError(400, "Achievement post must belong to the selected golfer");
+  }
 
   const { data, error } = await adminClient()
     .from("achievements")
@@ -897,6 +900,7 @@ async function handleCreateAchievement(req: Request) {
       achieved_on: cleanDate(body.achieved_on),
       course_id: cleanNullableString(body.course_id),
       round_id: cleanNullableString(body.round_id),
+      post_id: postId,
       value: cleanNullableString(body.value),
       story: cleanNullableString(body.story),
       visibility: cleanVisibility(body.visibility),
@@ -987,6 +991,19 @@ async function handleCreatePhoto(req: Request) {
   }
 
   const linkedType = cleanLinkedType(body.linked_type);
+  const postId = cleanNullableString(body.post_id) ||
+    (linkedType === "memory" ? cleanNullableString(body.linked_id) : null);
+  if (postId) {
+    const { data: post, error: postError } = await adminClient()
+      .from("memories")
+      .select("id,golfer_id")
+      .eq("id", postId)
+      .maybeSingle();
+    if (postError) throw new ApiError(500, postError.message);
+    if (!post || post.golfer_id !== golferId) {
+      throw new ApiError(400, "Photo post must belong to the selected golfer");
+    }
+  }
   const { data, error } = await adminClient()
     .from("photos")
     .insert({
@@ -995,16 +1012,24 @@ async function handleCreatePhoto(req: Request) {
       caption: cleanNullableString(body.caption),
       linked_type: linkedType,
       linked_id: cleanNullableString(body.linked_id),
-      visibility: cleanVisibility(body.visibility),
-      is_approved: cleanBoolean(body.is_approved),
+      post_id: postId,
+      is_cover: cleanBoolean(body.is_cover),
+      display_order: Math.max(0, Math.trunc(cleanNumber(body.display_order) || 0)),
+      width: cleanNumber(body.width),
+      height: cleanNumber(body.height),
+      visibility: linkedType === "golfer" ? "public" : "private",
+      is_approved: linkedType === "golfer",
       uploaded_by: user.id,
     })
-    .select("*")
+    .select(
+      "id,golfer_id,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
+    )
     .single();
 
   if (error) throw new ApiError(500, error.message);
-  const signed = await addSignedPhotoUrls([data]);
-  return jsonResponse(201, { photo: signed[0] });
+  return jsonResponse(201, {
+    photo: safePhoto(data as Record<string, unknown>, requestApiBase(req)),
+  });
 }
 
 async function loadEditableEntry(req: Request, kind: string, id: string) {
@@ -1056,8 +1081,10 @@ function updatePayload(kind: string, body: Record<string, unknown>) {
       story: cleanNullableString(body.story),
       raw_note: cleanNullableString(body.raw_note),
       tags: stringArray(body.tags),
-      visibility: cleanVisibility(body.visibility),
-      is_approved: cleanBoolean(body.is_approved),
+      publication_status: "draft",
+      published_at: null,
+      visibility: "private",
+      is_approved: false,
     };
   }
   if (kind === "achievements") {
@@ -1096,8 +1123,14 @@ function updatePayload(kind: string, body: Record<string, unknown>) {
       caption: cleanNullableString(body.caption),
       linked_type: cleanLinkedType(body.linked_type),
       linked_id: cleanNullableString(body.linked_id),
-      visibility: cleanVisibility(body.visibility),
-      is_approved: cleanBoolean(body.is_approved),
+      post_id: cleanNullableString(body.post_id) ||
+        (cleanLinkedType(body.linked_type) === "memory"
+          ? cleanNullableString(body.linked_id)
+          : null),
+      is_cover: cleanBoolean(body.is_cover),
+      display_order: Math.max(0, Math.trunc(cleanNumber(body.display_order) || 0)),
+      visibility: "private",
+      is_approved: false,
     };
   }
   if (kind === "goals") {
@@ -1349,6 +1382,560 @@ async function handleDraftEntry(req: Request) {
   }
 }
 
+function requestApiBase(req: Request) {
+  return `${new URL(req.url).origin}/passport-api`;
+}
+
+async function optionalUser(req: Request): Promise<ApiUser | null> {
+  const match = (req.headers.get("authorization") || "").match(/^Bearer\s+(.+)$/i);
+  if (!match) return null;
+  const { data, error } = await adminClient().auth.getUser(match[1]);
+  return error || !data.user ? null : { id: data.user.id, email: data.user.email };
+}
+
+async function canEditGolfer(userId: string | null, golferId: string) {
+  if (!userId) return false;
+  const { data: profile } = await adminClient()
+    .from("profiles").select("role,must_change_password").eq("id", userId).maybeSingle();
+  if (!profile || profile.must_change_password) return false;
+  if (profile.role === "admin") return true;
+  const { data } = await adminClient().from("golfer_members").select("member_role")
+    .eq("golfer_id", golferId).eq("user_id", userId).maybeSingle();
+  return Boolean(data && ["owner", "editor"].includes(String(data.member_role)));
+}
+
+async function sha256Hex(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function activeShareToken(token: string) {
+  if (token.length < 32 || token.length > 256) return null;
+  const { data } = await adminClient().from("passport_share_tokens")
+    .select("id,golfer_id,expires_at,revoked_at").eq("token_hash", await sha256Hex(token))
+    .maybeSingle();
+  if (!data || data.revoked_at || (data.expires_at && Date.parse(data.expires_at) <= Date.now())) {
+    return null;
+  }
+  return data;
+}
+
+async function passportBundle(
+  req: Request,
+  golfer: Record<string, unknown>,
+  owner: boolean,
+  shareToken = "",
+) {
+  const golferId = cleanString(golfer.id);
+  let postQuery = adminClient().from("memories").select(
+    "id,title,story,raw_note,played_on,entry_type,tags,publication_status,published_at,courses(id,name,city,state,country,latitude,longitude,photo_url,verification_status)",
+  ).eq("golfer_id", golferId).order("played_on", { ascending: false, nullsFirst: false })
+    .order("created_at", { ascending: false });
+  if (!owner) postQuery = postQuery.eq("publication_status", "shared");
+  const postsResult = await postQuery.limit(owner ? 100 : 60);
+  if (postsResult.error) throw new ApiError(500, postsResult.error.message);
+  const postRows = (postsResult.data || []) as Record<string, unknown>[];
+  const postIds = postRows.map((post) => cleanString(post.id)).filter(Boolean);
+
+  let photoQuery = adminClient().from("photos")
+    .select("id,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height")
+    .eq("golfer_id", golferId).order("display_order", { ascending: true });
+  if (!owner) {
+    photoQuery = photoQuery.eq("is_approved", true).in("visibility", ["public", "unlisted"]);
+  }
+  const photosResult = await photoQuery.limit(200);
+  let courseHistoryQuery = adminClient().from("rounds").select(
+    "courses(id,name,city,state,country,latitude,longitude,photo_url,verification_status)",
+  ).eq("golfer_id", golferId);
+  if (!owner) {
+    courseHistoryQuery = courseHistoryQuery.eq("is_approved", true).in("visibility", [
+      "public",
+      "unlisted",
+    ]);
+  }
+  const empty = Promise.resolve({ data: [], error: null });
+  const [
+    achievementsResult,
+    goalsResult,
+    stampsResult,
+    roundsResult,
+    tournamentsResult,
+    courseHistoryResult,
+  ] = await Promise.all([
+    postIds.length
+      ? adminClient().from("achievements")
+        .select("id,post_id,title,achievement_type,achieved_on,value,story").in(
+          "post_id",
+          postIds,
+        )
+      : empty,
+    adminClient().from("goals")
+      .select("id,title,description,progress_label,status,sort_order").eq("golfer_id", golferId)
+      .eq("is_approved", true).in("visibility", ["public", "unlisted"])
+      .order("sort_order", { ascending: true }),
+    postIds.length
+      ? adminClient().from("memory_stamps").select(
+        "id,post_id,stamp_type,label,achievement_id,x_percent,y_percent,scale,rotation,layer_order,is_visible",
+      ).in("post_id", postIds).order("layer_order", { ascending: true })
+      : empty,
+    postIds.length
+      ? adminClient().from("rounds").select("id,post_id,played_on,score,holes,tees,story")
+        .in("post_id", postIds)
+      : empty,
+    postIds.length
+      ? adminClient().from("tournaments")
+        .select("id,post_id,event_name,played_on,division,score,finish,result_url,story")
+        .in("post_id", postIds)
+      : empty,
+    courseHistoryQuery,
+  ]);
+  for (
+    const result of [
+      photosResult,
+      achievementsResult,
+      goalsResult,
+      stampsResult,
+      roundsResult,
+      tournamentsResult,
+      courseHistoryResult,
+    ]
+  ) {
+    if (result.error) throw new ApiError(500, result.error.message);
+  }
+  const achievements = (achievementsResult.data || []) as Record<string, unknown>[];
+  const rounds = (roundsResult.data || []) as Record<string, unknown>[];
+  const tournaments = (tournamentsResult.data || []) as Record<string, unknown>[];
+  const photoRows = ((photosResult.data || []) as Record<string, unknown>[]).filter((photo) =>
+    owner || cleanString(photo.linked_type) === "golfer" ||
+    postIds.includes(cleanString(photo.post_id))
+  );
+  const courseMap = new Map<string, ReturnType<typeof safeCourse>>();
+  for (const post of postRows) {
+    const safe = post.courses && typeof post.courses === "object"
+      ? safeCourse(post.courses as Record<string, unknown>)
+      : null;
+    if (safe?.id) courseMap.set(safe.id, safe);
+  }
+  for (const row of (courseHistoryResult.data || []) as Record<string, unknown>[]) {
+    const safe = row.courses && typeof row.courses === "object"
+      ? safeCourse(row.courses as Record<string, unknown>)
+      : null;
+    if (safe?.id) courseMap.set(safe.id, safe);
+  }
+  const posts = postRows.map((row) => {
+    const id = cleanString(row.id);
+    return {
+      ...safePost(row),
+      ...(owner ? { private_note: cleanNullableString(row.raw_note) } : {}),
+      round: safeRound(rounds.find((item) => cleanString(item.post_id) === id)),
+      tournament: safeTournament(tournaments.find((item) => cleanString(item.post_id) === id)),
+      achievements: achievements.filter((item) => cleanString(item.post_id) === id)
+        .map(safeAchievement),
+    };
+  });
+  return {
+    golfer: safeGolfer(golfer),
+    owner,
+    posts,
+    photos: photoRows.map((photo) =>
+      safePhoto(
+        photo as Record<string, unknown>,
+        requestApiBase(req),
+        shareToken || null,
+      )
+    ),
+    achievements: achievements.map(safeAchievement),
+    goals: (goalsResult.data || []).map((goal) => safeGoal(goal as Record<string, unknown>)),
+    stamps: (stampsResult.data || []).map((stamp) => safeStamp(stamp as Record<string, unknown>)),
+    courses: Array.from(courseMap.values()),
+  };
+}
+
+async function handlePassportBySlug(req: Request, slug: string) {
+  const { data: golfer, error } = await adminClient().from("golfers")
+    .select("id,slug,display_name,headline,bio,home_state,passport_mode")
+    .eq("slug", slug.toLowerCase()).maybeSingle();
+  if (error) throw new ApiError(500, error.message);
+  if (!golfer) throw new ApiError(404, "Passport not found");
+  const owner = await canEditGolfer((await optionalUser(req))?.id || null, golfer.id);
+  const rawShare = cleanString(new URL(req.url).searchParams.get("share"));
+  const share = rawShare ? await activeShareToken(rawShare) : null;
+  const shared = Boolean(share && share.golfer_id === golfer.id);
+  if (golfer.passport_mode !== "public" && !owner && !shared) {
+    throw new ApiError(404, "Passport not found");
+  }
+  return jsonResponse(200, await passportBundle(req, golfer, owner, shared ? rawShare : ""));
+}
+
+async function handlePassportByShare(req: Request, token: string) {
+  const share = await activeShareToken(token);
+  if (!share) throw new ApiError(404, "Share link is invalid or revoked");
+  const { data: golfer, error } = await adminClient().from("golfers")
+    .select("id,slug,display_name,headline,bio,home_state,passport_mode")
+    .eq("id", share.golfer_id).maybeSingle();
+  if (error) throw new ApiError(500, error.message);
+  if (!golfer) throw new ApiError(404, "Passport not found");
+  return jsonResponse(200, await passportBundle(req, golfer, false, token));
+}
+
+async function handlePassportDirectory() {
+  const { data, error } = await adminClient().from("golfers")
+    .select("id,slug,display_name,headline,bio,home_state,passport_mode")
+    .eq("passport_mode", "public").order("display_name");
+  if (error) throw new ApiError(500, error.message);
+  return jsonResponse(200, { golfers: (data || []).map(safeGolfer) });
+}
+
+async function editablePost(req: Request, postId: string) {
+  const { user } = await requireReadyUser(req);
+  const { data, error } = await adminClient().from("memories")
+    .select("id,golfer_id,title").eq("id", postId).maybeSingle();
+  if (error) throw new ApiError(500, error.message);
+  if (!data) throw new ApiError(404, "Post not found");
+  await requireEditableGolfer(user.id, data.golfer_id);
+  return { user, post: data };
+}
+
+async function syncPostDetails(
+  postId: string,
+  golferId: string,
+  courseId: string | null,
+  playedOn: string | null,
+  userId: string,
+  body: Record<string, unknown>,
+) {
+  if (Object.prototype.hasOwnProperty.call(body, "round")) {
+    const input = body.round && typeof body.round === "object"
+      ? body.round as Record<string, unknown>
+      : null;
+    const score = input ? cleanNumber(input.score) : null;
+    const holes = input ? cleanNumber(input.holes) : null;
+    const tees = input ? limitedNullableString(input.tees, 80, "Tees") : null;
+    if (score !== null && (score < 1 || score > 300)) {
+      throw new ApiError(400, "Round score must be between 1 and 300");
+    }
+    if (holes !== null && ![9, 18].includes(holes)) {
+      throw new ApiError(400, "Round holes must be 9 or 18");
+    }
+    if (score === null && holes === null && !tees) {
+      const deletion = await adminClient().from("rounds").delete().eq("post_id", postId);
+      if (deletion.error) throw new ApiError(500, deletion.error.message);
+    } else {
+      const payload = {
+        golfer_id: golferId,
+        post_id: postId,
+        course_id: courseId,
+        played_on: playedOn,
+        score,
+        holes,
+        tees,
+        story: null,
+        visibility: "private",
+        is_approved: false,
+      };
+      const existing = await adminClient().from("rounds").select("id").eq("post_id", postId)
+        .maybeSingle();
+      if (existing.error) throw new ApiError(500, existing.error.message);
+      const write = existing.data
+        ? await adminClient().from("rounds").update(payload).eq("id", existing.data.id)
+        : await adminClient().from("rounds").insert({ ...payload, created_by: userId });
+      if (write.error) throw new ApiError(500, write.error.message);
+    }
+  }
+
+  if (Object.prototype.hasOwnProperty.call(body, "tournament")) {
+    const input = body.tournament && typeof body.tournament === "object"
+      ? body.tournament as Record<string, unknown>
+      : null;
+    const eventName = input ? limitedString(input.event_name, 160, "Tournament event") : "";
+    if (!eventName) {
+      const deletion = await adminClient().from("tournaments").delete().eq("post_id", postId);
+      if (deletion.error) throw new ApiError(500, deletion.error.message);
+    } else {
+      const payload = {
+        golfer_id: golferId,
+        post_id: postId,
+        course_id: courseId,
+        event_name: eventName,
+        played_on: playedOn,
+        division: limitedNullableString(input?.division, 100, "Tournament division"),
+        score: limitedNullableString(input?.score, 40, "Tournament score"),
+        finish: limitedNullableString(input?.finish, 80, "Tournament finish"),
+        story: null,
+        visibility: "private",
+        is_approved: false,
+      };
+      const existing = await adminClient().from("tournaments").select("id").eq("post_id", postId)
+        .maybeSingle();
+      if (existing.error) throw new ApiError(500, existing.error.message);
+      const write = existing.data
+        ? await adminClient().from("tournaments").update(payload).eq("id", existing.data.id)
+        : await adminClient().from("tournaments").insert({ ...payload, created_by: userId });
+      if (write.error) throw new ApiError(500, write.error.message);
+    }
+  }
+}
+
+async function handleCreatePost(req: Request) {
+  const { user } = await requireReadyUser(req);
+  const body = await readJson(req);
+  const golferId = cleanString(body.golfer_id);
+  const title = limitedString(body.title, 160, "Title");
+  if (!golferId || !title) throw new ApiError(400, "golfer_id and title are required");
+  await requireEditableGolfer(user.id, golferId);
+  const { data, error } = await adminClient().from("memories").insert({
+    golfer_id: golferId,
+    course_id: cleanNullableString(body.course_id),
+    title,
+    entry_type: cleanEntryType(body.entry_type),
+    played_on: cleanDate(body.played_on),
+    story: limitedNullableString(body.story, 8_000, "Story"),
+    raw_note: limitedNullableString(body.private_note || body.raw_note, 8_000, "Private note"),
+    tags: stringArray(body.tags),
+    publication_status: "draft",
+    visibility: "private",
+    is_approved: false,
+    created_by: user.id,
+  }).select(
+    "id,title,story,raw_note,played_on,entry_type,tags,publication_status,published_at,courses(id,name,city,state,country,latitude,longitude,photo_url,verification_status)",
+  ).single();
+  if (error) throw new ApiError(500, error.message);
+  await syncPostDetails(
+    data.id,
+    golferId,
+    cleanNullableString(body.course_id),
+    cleanDate(body.played_on),
+    user.id,
+    body,
+  );
+  return jsonResponse(201, {
+    post: { ...safePost(data), private_note: cleanNullableString(data.raw_note) },
+  });
+}
+
+async function handleUpdatePost(req: Request, postId: string) {
+  const editable = await editablePost(req, postId);
+  const body = await readJson(req);
+  const title = limitedString(body.title, 160, "Title");
+  if (!title) throw new ApiError(400, "Title is required");
+  const { data, error } = await adminClient().from("memories").update({
+    course_id: cleanNullableString(body.course_id),
+    title,
+    entry_type: cleanEntryType(body.entry_type),
+    played_on: cleanDate(body.played_on),
+    story: limitedNullableString(body.story, 8_000, "Story"),
+    raw_note: limitedNullableString(body.private_note || body.raw_note, 8_000, "Private note"),
+    tags: stringArray(body.tags),
+    publication_status: "draft",
+    published_at: null,
+    visibility: "private",
+    is_approved: false,
+  }).eq("id", postId).select(
+    "id,title,story,raw_note,played_on,entry_type,tags,publication_status,published_at,courses(id,name,city,state,country,latitude,longitude,photo_url,verification_status)",
+  ).single();
+  if (error) throw new ApiError(500, error.message);
+  await syncPostDetails(
+    postId,
+    editable.post.golfer_id,
+    cleanNullableString(body.course_id),
+    cleanDate(body.played_on),
+    editable.user.id,
+    body,
+  );
+  await adminClient().from("photos").update({ visibility: "private", is_approved: false })
+    .eq("post_id", postId);
+  return jsonResponse(200, {
+    post: { ...safePost(data), private_note: cleanNullableString(data.raw_note) },
+  });
+}
+
+async function handlePublishPost(req: Request, postId: string, publish: boolean) {
+  await editablePost(req, postId);
+  const { data, error } = await adminClient().from("memories").update({
+    publication_status: publish ? "shared" : "draft",
+    published_at: publish ? new Date().toISOString() : null,
+    visibility: publish ? "public" : "private",
+    is_approved: publish,
+  }).eq("id", postId).select(
+    "id,title,story,played_on,entry_type,tags,publication_status,published_at,courses(id,name,city,state,country,latitude,longitude,photo_url,verification_status)",
+  ).single();
+  if (error) throw new ApiError(500, error.message);
+  await Promise.all([
+    adminClient().from("photos").update({
+      visibility: publish ? "public" : "private",
+      is_approved: publish,
+    }).eq("post_id", postId),
+    adminClient().from("achievements").update({
+      visibility: publish ? "public" : "private",
+      is_approved: publish,
+    }).eq("post_id", postId),
+    adminClient().from("rounds").update({
+      visibility: publish ? "public" : "private",
+      is_approved: publish,
+    }).eq("post_id", postId),
+    adminClient().from("tournaments").update({
+      visibility: publish ? "public" : "private",
+      is_approved: publish,
+    }).eq("post_id", postId),
+  ]);
+  return jsonResponse(200, { post: safePost(data) });
+}
+
+async function handleDeletePost(req: Request, postId: string) {
+  const { post } = await editablePost(req, postId);
+  const body = await readJson(req);
+  if (body.confirm !== true && cleanString(body.confirm) !== cleanString(post.title)) {
+    throw new ApiError(400, "Deletion must be confirmed");
+  }
+  const { data: photos } = await adminClient().from("photos").select("storage_path")
+    .eq("post_id", postId);
+  const { error } = await adminClient().from("memories").delete().eq("id", postId);
+  if (error) throw new ApiError(500, error.message);
+  const paths = (photos || []).map((photo) => photo.storage_path).filter(Boolean);
+  if (paths.length) await adminClient().storage.from(photoBucket).remove(paths);
+  return jsonResponse(200, { deleted: true });
+}
+
+async function handleReplaceStamps(req: Request, postId: string) {
+  await editablePost(req, postId);
+  const body = await readJson(req);
+  const input = Array.isArray(body.stamps) ? body.stamps : [];
+  if (input.length > 12) throw new ApiError(400, "A post can have at most 12 stamps");
+  const stamps = input.map((value, index) => {
+    const row = value as Record<string, unknown>;
+    const x = cleanNumber(row.x_percent);
+    const y = cleanNumber(row.y_percent);
+    const scale = cleanNumber(row.scale);
+    const rotation = cleanNumber(row.rotation);
+    if (
+      !row || x === null || x < 0 || x > 100 || y === null || y < 0 || y > 100 ||
+      scale === null || scale < 0.5 || scale > 2 ||
+      rotation === null || rotation < -180 || rotation > 180
+    ) throw new ApiError(400, "Invalid stamp layout");
+    const label = cleanString(row.label);
+    if (!label || label.length > 80) throw new ApiError(400, "Stamp label is required");
+    return {
+      post_id: postId,
+      stamp_type: ["passport", "achievement", "custom"].includes(cleanString(row.stamp_type))
+        ? cleanString(row.stamp_type)
+        : "custom",
+      label,
+      achievement_id: cleanNullableString(row.achievement_id),
+      x_percent: x,
+      y_percent: y,
+      scale,
+      rotation,
+      layer_order: Math.max(0, Math.min(100, Math.trunc(cleanNumber(row.layer_order) ?? index))),
+      is_visible: row.is_visible !== false,
+    };
+  });
+  const achievementIds = Array.from(
+    new Set(
+      stamps.map((stamp) => stamp.achievement_id).filter(
+        (id): id is string => Boolean(id),
+      ),
+    ),
+  );
+  if (achievementIds.length) {
+    const { data: ownedAchievements, error: achievementError } = await adminClient()
+      .from("achievements").select("id").eq("post_id", postId).in("id", achievementIds);
+    if (achievementError) throw new ApiError(500, achievementError.message);
+    if ((ownedAchievements || []).length !== achievementIds.length) {
+      throw new ApiError(400, "Every linked achievement must belong to this post");
+    }
+  }
+  const deletion = await adminClient().from("memory_stamps").delete().eq("post_id", postId);
+  if (deletion.error) throw new ApiError(500, deletion.error.message);
+  if (!stamps.length) return jsonResponse(200, { stamps: [] });
+  const { data, error } = await adminClient().from("memory_stamps").insert(stamps).select(
+    "id,post_id,stamp_type,label,achievement_id,x_percent,y_percent,scale,rotation,layer_order,is_visible",
+  );
+  if (error) throw new ApiError(500, error.message);
+  return jsonResponse(200, {
+    stamps: (data || []).map((stamp) => safeStamp(stamp as Record<string, unknown>)),
+  });
+}
+
+function randomShareToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+async function handleShareTokens(req: Request, golferId: string) {
+  const { user } = await requireReadyUser(req);
+  await requireEditableGolfer(user.id, golferId);
+  if (req.method === "GET") {
+    const { data, error } = await adminClient().from("passport_share_tokens")
+      .select("id,label,expires_at,revoked_at,created_at,last_used_at").eq("golfer_id", golferId)
+      .order("created_at", { ascending: false });
+    if (error) throw new ApiError(500, error.message);
+    return jsonResponse(200, { shares: data || [] });
+  }
+  const body = await readJson(req);
+  const token = randomShareToken();
+  const expires = cleanDate(body.expires_on);
+  const { data, error } = await adminClient().from("passport_share_tokens").insert({
+    golfer_id: golferId,
+    token_hash: await sha256Hex(token),
+    label: cleanNullableString(body.label),
+    created_by: user.id,
+    expires_at: expires ? `${expires}T23:59:59.999Z` : null,
+  }).select("id,label,expires_at,created_at").single();
+  if (error) throw new ApiError(500, error.message);
+  return jsonResponse(201, {
+    share: {
+      ...data,
+      token,
+      url: `${optionalEnv("JGP_SITE_URL") || "https://juniorgolfpassport.com"}/passport/?share=${
+        encodeURIComponent(token)
+      }`,
+    },
+  });
+}
+
+async function handleRevokeShare(req: Request, golferId: string, shareId: string) {
+  const { user } = await requireReadyUser(req);
+  await requireEditableGolfer(user.id, golferId);
+  const { error } = await adminClient().from("passport_share_tokens")
+    .update({ revoked_at: new Date().toISOString() }).eq("id", shareId).eq("golfer_id", golferId);
+  if (error) throw new ApiError(500, error.message);
+  return jsonResponse(200, { revoked: true });
+}
+
+async function handlePhotoAsset(req: Request, photoId: string) {
+  const { data: photo, error } = await adminClient().from("photos")
+    .select("golfer_id,post_id,linked_type,storage_path,is_approved").eq("id", photoId)
+    .maybeSingle();
+  if (error) throw new ApiError(500, error.message);
+  if (!photo) throw new ApiError(404, "Photo not found");
+  const { data: golfer } = await adminClient().from("golfers").select("passport_mode")
+    .eq("id", photo.golfer_id).maybeSingle();
+  let published = photo.linked_type === "golfer" && photo.is_approved;
+  if (photo.post_id) {
+    const { data: post } = await adminClient().from("memories").select("publication_status")
+      .eq("id", photo.post_id).maybeSingle();
+    published = post?.publication_status === "shared";
+  }
+  const token = cleanString(new URL(req.url).searchParams.get("share"));
+  const share = token ? await activeShareToken(token) : null;
+  const owner = await canEditGolfer((await optionalUser(req))?.id || null, photo.golfer_id);
+  const allowed = published &&
+      (golfer?.passport_mode === "public" || share?.golfer_id === photo.golfer_id) ||
+    owner;
+  if (!allowed) throw new ApiError(404, "Photo not found");
+  const { data: blob, error: downloadError } = await adminClient().storage.from(photoBucket)
+    .download(photo.storage_path);
+  if (downloadError || !blob) throw new ApiError(404, "Photo not found");
+  return new Response(blob, {
+    headers: {
+      "content-type": blob.type || "image/jpeg",
+      "cache-control": "private, max-age=300",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
 async function route(req: Request) {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
@@ -1356,6 +1943,17 @@ async function route(req: Request) {
   const pathname = url.pathname.replace(/^\/passport-api/, "") || "/";
 
   if (req.method === "GET" && pathname === "/features") return handleFeatures();
+  if (req.method === "GET" && pathname === "/passports") return handlePassportDirectory();
+  const sharedPassportMatch = pathname.match(/^\/passports\/share\/([^/]+)$/);
+  if (req.method === "GET" && sharedPassportMatch) {
+    return handlePassportByShare(req, decodeURIComponent(sharedPassportMatch[1]));
+  }
+  const passportMatch = pathname.match(/^\/passports\/([^/]+)$/);
+  if (req.method === "GET" && passportMatch) {
+    return handlePassportBySlug(req, passportMatch[1]);
+  }
+  const mediaPhotoMatch = pathname.match(/^\/media\/photos\/([^/]+)$/);
+  if (req.method === "GET" && mediaPhotoMatch) return handlePhotoAsset(req, mediaPhotoMatch[1]);
   if (req.method === "GET" && pathname === "/me") return handleMe(req);
   if (req.method === "PATCH" && pathname === "/me") return handleUpdateMe(req);
   if (req.method === "POST" && pathname === "/me/password-updated") {
@@ -1375,7 +1973,28 @@ async function route(req: Request) {
 
   const publicGolferMatch = pathname.match(/^\/golfers\/([^/]+)\/public$/);
   if (req.method === "GET" && publicGolferMatch) {
-    return handlePublicGolfer(publicGolferMatch[1].toLowerCase());
+    return handlePublicGolfer(req, publicGolferMatch[1].toLowerCase());
+  }
+
+  if (req.method === "POST" && pathname === "/posts") return handleCreatePost(req);
+  const postMatch = pathname.match(/^\/posts\/([^/]+)$/);
+  if (req.method === "PATCH" && postMatch) return handleUpdatePost(req, postMatch[1]);
+  if (req.method === "DELETE" && postMatch) return handleDeletePost(req, postMatch[1]);
+  const publishMatch = pathname.match(/^\/posts\/([^/]+)\/(publish|unpublish)$/);
+  if (req.method === "POST" && publishMatch) {
+    return handlePublishPost(req, publishMatch[1], publishMatch[2] === "publish");
+  }
+  const stampsMatch = pathname.match(/^\/posts\/([^/]+)\/stamps$/);
+  if (req.method === "PUT" && stampsMatch) return handleReplaceStamps(req, stampsMatch[1]);
+  const shareTokensMatch = pathname.match(/^\/passports\/([^/]+)\/share-tokens$/);
+  if (shareTokensMatch && ["GET", "POST"].includes(req.method)) {
+    return handleShareTokens(req, shareTokensMatch[1]);
+  }
+  const revokeShareMatch = pathname.match(
+    /^\/passports\/([^/]+)\/share-tokens\/([^/]+)\/revoke$/,
+  );
+  if (req.method === "POST" && revokeShareMatch) {
+    return handleRevokeShare(req, revokeShareMatch[1], revokeShareMatch[2]);
   }
 
   const entryMatch = pathname.match(/^\/entries\/([^/]+)\/([^/]+)$/);

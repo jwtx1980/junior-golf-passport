@@ -18,7 +18,7 @@
       </a>
       <nav aria-label="Primary">
         <a href="/golfers/">Golfers</a>
-        <a href="/dashboard/">Sign In</a>
+        <a href="/account/">Sign In</a>
       </nav>
     </header>
 
@@ -29,7 +29,7 @@
           <h1>Find a junior golfer's passport.</h1>
           <p>
             Public passports collect courses played, map pins, memories,
-            photos, achievements, and goals. Kara Walker is the first profile.
+            photos, achievements, and goals. Link-only passports do not appear here.
           </p>
         </div>
       </section>
@@ -39,19 +39,11 @@
           <span>Search golfers</span>
           <input id="golfer-search" type="search" placeholder="Search by golfer, city, or state" autocomplete="off">
         </label>
-        <p id="golfer-search-status" role="status" aria-live="polite">1 public golfer</p>
+        <p id="golfer-search-status" role="status" aria-live="polite">Loading public golfers…</p>
       </section>
 
       <section class="golfer-directory" id="golfer-directory" aria-label="Public golfer profiles">
-        <a class="golfer-card" href="/Kara/" data-golfer-card data-search-text="kara walker paris texas">
-          <span class="golfer-avatar" aria-hidden="true">KW</span>
-          <span>
-            <strong>Kara Walker</strong>
-            <small>Paris, Texas</small>
-          </span>
-          <em>Open Passport</em>
-        </a>
-        <p class="empty-state" id="golfer-empty-state" hidden>No public golfers match that search.</p>
+        <p class="empty-state" id="golfer-empty-state">No public golfers are listed yet.</p>
       </section>
     </main>
 
@@ -59,16 +51,16 @@
       <p>&copy; 2026 Junior Golf Passport. Public pages show approved content only.</p>
       <nav aria-label="Footer">
         <a href="/">Home</a>
-        <a href="/Kara/">Kara's Passport</a>
         <a href="/privacy/">Privacy</a>
         <a href="/terms/">Terms</a>
         <a href="/support/">Support</a>
       </nav>
     </footer>
+    <script src="/config.js"></script>
     <script>
       (function () {
         var search = document.getElementById("golfer-search");
-        var cards = Array.from(document.querySelectorAll("[data-golfer-card]"));
+        var cards = [];
         var status = document.getElementById("golfer-search-status");
         var empty = document.getElementById("golfer-empty-state");
 
@@ -86,7 +78,29 @@
         }
 
         if (search) search.addEventListener("input", updateDirectory);
-        updateDirectory();
+        if (!window.JGP_CONFIG) {
+          status.textContent = "Directory unavailable";
+          return;
+        }
+        fetch(window.JGP_CONFIG.passportApiBaseUrl + "/passports")
+          .then(function (response) { return response.ok ? response.json() : Promise.reject(); })
+          .then(function (payload) {
+            var golfers = Array.isArray(payload.golfers) ? payload.golfers : [];
+            document.getElementById("golfer-directory").innerHTML = golfers.map(function (golfer) {
+              var initials = String(golfer.display_name || "J").split(/\s+/).map(function (part) {
+                return part.charAt(0);
+              }).join("").slice(0, 2);
+              var href = golfer.slug === "kara" ? "/Kara/" : "/passport/?golfer=" + encodeURIComponent(golfer.slug);
+              return '<a class="golfer-card" href="' + href + '" data-golfer-card data-search-text="' +
+                [golfer.display_name, golfer.home_state].join(" ").replace(/"/g, "&quot;") + '"><span class="golfer-avatar" aria-hidden="true">' +
+                initials + '</span><span><strong>' + golfer.display_name + '</strong><small>' +
+                (golfer.home_state || "") + '</small></span><em>Open Passport</em></a>';
+            }).join("") + '<p class="empty-state" id="golfer-empty-state" hidden>No public golfers match that search.</p>';
+            cards = Array.from(document.querySelectorAll("[data-golfer-card]"));
+            empty = document.getElementById("golfer-empty-state");
+            updateDirectory();
+          })
+          .catch(function () { status.textContent = "Directory unavailable"; });
       }());
     </script>
   </body>
