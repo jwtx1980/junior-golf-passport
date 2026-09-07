@@ -21,10 +21,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          page="$(mktemp)"
           curl --fail --silent --show-error --location \
             --retry 3 --retry-all-errors --max-time 20 \
-            https://juniorgolfpassport.com/ \
-            | grep -q "Junior Golf Passport"
+            --output "$page" \
+            https://juniorgolfpassport.com/
+          grep -q "Junior Golf Passport" "$page"
 
       - name: Check Edge Function configuration
         shell: bash
