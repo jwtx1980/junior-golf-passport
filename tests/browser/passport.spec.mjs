@@ -20,6 +20,16 @@ const course = {
   longitude: -89.14,
   verification_status: "verified"
 };
+const furryCreekCourse = {
+  id: "00000000-0000-4000-8000-000000000011",
+  name: "Furry Creek Golf & Country Club",
+  city: "Furry Creek",
+  state: "British Columbia",
+  country: "Canada",
+  latitude: 49.583,
+  longitude: -123.218,
+  verification_status: "verified"
+};
 const posts = [
   {
     id: "00000000-0000-4000-8000-000000000101",
@@ -48,6 +58,19 @@ const posts = [
     achievements: []
   }
 ];
+const furryCreekPost = {
+  id: "00000000-0000-4000-8000-000000000103",
+  title: "First international round at Furry Creek",
+  story: "A mountain round in British Columbia.",
+  played_on: "2026-07-23",
+  entry_type: "course_played",
+  tags: ["new state"],
+  publication_status: "shared",
+  published_at: "2026-07-24T00:00:00Z",
+  course: furryCreekCourse,
+  round: { holes: 18, tees: "Forward" },
+  achievements: []
+};
 
 function bundle(owner = false, options = {}) {
   const bundlePosts = options.posts || posts;
@@ -263,6 +286,31 @@ test("valid share link shows shared posts without owner controls", async ({ page
   await expect(page.getByText("Private rough note")).toHaveCount(0);
   await expect(page.locator("#profile-edit-open")).toBeHidden();
   await expect(page.locator(".memory-post-stamp").first()).toBeVisible();
+});
+
+test("a verified British Columbia course renders and can be selected on the map", async ({ page }) => {
+  await mockApi(page, { posts: [posts[0], furryCreekPost] });
+  await page.goto("/Kara/?share=valid-share-token");
+
+  const map = page.frameLocator(".profile-map-frame");
+  const furryCreekPin = map.locator('.pin[data-course-id="00000000-0000-4000-8000-000000000011"]');
+  const grandBearPin = map.locator('.pin[data-course-id="00000000-0000-4000-8000-000000000010"]');
+  await expect(furryCreekPin).toHaveCount(1);
+  await expect(furryCreekPin).toHaveAttribute("data-region", "BC");
+  await expect(furryCreekPin).toHaveAttribute("transform", /translate\(\d+(?:\.\d+)? \d+(?:\.\d+)?\)/);
+  await expect(grandBearPin).toHaveCount(1);
+  await expect(grandBearPin).toHaveAttribute("data-region", "MS");
+  await expect(grandBearPin).toHaveAttribute("transform", /translate\(\d+(?:\.\d+)? \d+(?:\.\d+)?\)/);
+  await expect(map.locator("#canadaInsetSummary")).toHaveText("1 province · 1 course");
+
+  await furryCreekPin.click();
+  await expect(furryCreekPin).toHaveClass(/is-selected/);
+  await expect(page.locator(".course-card-grid article.is-selected h3")).toHaveText("Furry Creek Golf & Country Club");
+  await expect(page.locator("#course-story-panel")).toContainText("British Columbia");
+
+  await grandBearPin.click();
+  await expect(grandBearPin).toHaveClass(/is-selected/);
+  await expect(page.locator(".course-card-grid article.is-selected h3")).toHaveText("Grand Bear Golf Club");
 });
 
 test("public course filter is URL-addressable and keeps the chronological feed", async ({ page }) => {

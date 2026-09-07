@@ -917,7 +917,7 @@
           return Number.isFinite(Number(course.latitude)) && Number.isFinite(Number(course.longitude));
         });
         grid.innerHTML = [
-          '<article><span>' + escapeHtml(String(states.length)) + '</span><strong>States played</strong><p>' +
+          '<article><span>' + escapeHtml(String(states.length)) + '</span><strong>Regions played</strong><p>' +
             escapeHtml(states.map(function (course) { return course.state; }).filter(Boolean).join(", ")) +
             ' are stamped on the map.</p></article>',
           '<article><span>' + escapeHtml(String(courses.length)) + '</span><strong>Courses played</strong><p>Current approved course log total.</p></article>',
@@ -1124,7 +1124,7 @@
 
     stats.innerHTML = [
       "<div><strong>" + courses.length + "</strong><span>Courses played</span></div>",
-      "<div><strong>" + states.length + "</strong><span>States stamped</span></div>",
+      "<div><strong>" + states.length + "</strong><span>Regions stamped</span></div>",
       "<div><strong>" + courses.filter(function (course) {
         return Number.isFinite(Number(course.latitude)) && Number.isFinite(Number(course.longitude));
       }).length + "</strong><span>Mapped pins</span></div>",

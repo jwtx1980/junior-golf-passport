@@ -63,6 +63,8 @@ let outsider;
 let golferId;
 let photoStoragePath;
 const profilePhotoStoragePaths = [];
+const courseIds = new Set();
+const courseSourcePlaceIds = new Set();
 
 try {
 owner = await createTestUser(ownerEmail);
@@ -136,6 +138,73 @@ owner.client = readyClient;
 owner.token = readySignIn.data.session.access_token;
 const restoreOwnerRole = await admin.from("profiles").update({ role: "owner" }).eq("id", owner.id);
 assert.ifError(restoreOwnerRole.error);
+
+const googlePlaceId = `integration-Google-${suffix}-AbC`;
+courseSourcePlaceIds.add(googlePlaceId);
+const courseBody = {
+  golfer_id: golferInsert.data.id,
+  name: "Integration Golf Club",
+  city: "Test City",
+  state: "Texas",
+  country: "United States",
+  latitude: 32.1234567,
+  longitude: -95.1234567,
+  verification_status: "verified",
+  verification_source: "google_places",
+  source_place_id: `  ${googlePlaceId}  `
+};
+const firstCourse = await request("/courses", {
+  token: owner.token,
+  method: "POST",
+  body: courseBody
+});
+assert.equal(firstCourse.status, 201);
+courseIds.add(firstCourse.body.course.id);
+assert.equal(firstCourse.body.course.source_place_id, googlePlaceId);
+
+const reusedCourse = await request("/courses", {
+  token: owner.token,
+  method: "POST",
+  body: { ...courseBody, name: "Client must not rename a shared course" }
+});
+assert.equal(reusedCourse.status, 201);
+assert.equal(reusedCourse.body.course.id, firstCourse.body.course.id);
+assert.equal(reusedCourse.body.course.name, "Integration Golf Club");
+
+const databaseDuplicate = await admin.from("courses").insert({
+  name: "Duplicate that the database must reject",
+  verification_status: "verified",
+  verification_source: "google_places",
+  source_place_id: googlePlaceId
+});
+assert(databaseDuplicate.error, "The database must enforce one row per Google place ID");
+assert.equal(databaseDuplicate.error.code, "23505");
+
+const missingGoogleIdentity = await request("/courses", {
+  token: owner.token,
+  method: "POST",
+  body: { ...courseBody, source_place_id: "" }
+});
+assert.equal(missingGoogleIdentity.status, 400);
+
+const racedPlaceId = `integration-Google-race-${suffix}-XyZ`;
+courseSourcePlaceIds.add(racedPlaceId);
+const racedCourses = await Promise.all(Array.from({ length: 6 }, () => request("/courses", {
+  token: owner.token,
+  method: "POST",
+  body: { ...courseBody, source_place_id: racedPlaceId, name: "Concurrent Golf Club" }
+})));
+for (const response of racedCourses) {
+  if (response.body.course?.id) courseIds.add(response.body.course.id);
+  assert.equal(response.status, 201);
+}
+assert.equal(new Set(racedCourses.map((response) => response.body.course.id)).size, 1);
+
+const storedGoogleCourses = await admin.from("courses")
+  .select("id,source_place_id")
+  .in("source_place_id", [googlePlaceId, racedPlaceId]);
+assert.ifError(storedGoogleCourses.error);
+assert.equal(storedGoogleCourses.data.length, 2);
 
 const postBody = {
   golfer_id: golferInsert.data.id,
@@ -313,6 +382,13 @@ assert.equal((await request(`/posts/${postId}/publish`, {
   method: "POST"
 })).status, 200);
 
+const hiddenPublishedPhoto = await request(`/entries/photos/${photo.body.photo.id}`, {
+  token: owner.token,
+  method: "PATCH",
+  body: { visibility: "private", is_approved: false }
+});
+assert.equal(hiddenPublishedPhoto.status, 200);
+
 const publicModeForMediaCheck = await admin.from("golfers")
   .update({ passport_mode: "public", visibility: "public" })
   .eq("id", golferInsert.data.id);
@@ -446,6 +522,10 @@ console.log("API integration contract passed.");
     await admin.storage.from("passport-photos").remove(profilePhotoStoragePaths);
   }
   if (golferId) await admin.from("golfers").delete().eq("id", golferId);
+  if (courseIds.size) await admin.from("courses").delete().in("id", [...courseIds]);
+  if (courseSourcePlaceIds.size) {
+    await admin.from("courses").delete().in("source_place_id", [...courseSourcePlaceIds]);
+  }
   if (owner?.id) await admin.auth.admin.deleteUser(owner.id);
   if (outsider?.id) await admin.auth.admin.deleteUser(outsider.id);
 }

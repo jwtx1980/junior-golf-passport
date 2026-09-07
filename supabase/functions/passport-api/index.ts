@@ -676,23 +676,57 @@ async function upsertCourse(body: Record<string, unknown>) {
   const name = cleanString(body.name);
   if (!name) throw new ApiError(400, "Course name is required");
 
+  const verificationStatus = cleanCourseVerificationStatus(body.verification_status);
+  const verificationSource = cleanCourseVerificationSource(body.verification_source);
+  const sourcePlaceId = limitedNullableString(body.source_place_id, 255, "Google place ID");
+  const isVerifiedGoogleCourse = verificationStatus === "verified" &&
+    verificationSource === "google_places";
+  if (isVerifiedGoogleCourse && !sourcePlaceId) {
+    throw new ApiError(400, "A verified Google course requires a Google place ID");
+  }
+
+  const courseInput = {
+    name,
+    city: cleanNullableString(body.city),
+    state: cleanNullableString(body.state),
+    country: cleanString(body.country, "United States"),
+    latitude: cleanNumber(body.latitude),
+    longitude: cleanNumber(body.longitude),
+    verification_status: verificationStatus,
+    verification_source: verificationSource,
+    source_place_id: sourcePlaceId,
+  };
+
+  async function existingGoogleCourse() {
+    if (!isVerifiedGoogleCourse || !sourcePlaceId) return null;
+    const { data, error } = await adminClient()
+      .from("courses")
+      .select("*")
+      .eq("source_place_id", sourcePlaceId)
+      .maybeSingle();
+    if (error) throw new ApiError(500, error.message);
+    return data;
+  }
+
+  // Existing rows are reused without accepting client-supplied changes to a
+  // globally shared course. If two requests race after this read, the database
+  // unique index chooses one insert and the loser reads that canonical row.
+  const existing = await existingGoogleCourse();
+  if (existing) return existing;
+
   const { data, error } = await adminClient()
     .from("courses")
-    .insert({
-      name,
-      city: cleanNullableString(body.city),
-      state: cleanNullableString(body.state),
-      country: cleanString(body.country, "United States"),
-      latitude: cleanNumber(body.latitude),
-      longitude: cleanNumber(body.longitude),
-      verification_status: cleanCourseVerificationStatus(body.verification_status),
-      verification_source: cleanCourseVerificationSource(body.verification_source),
-      source_place_id: cleanNullableString(body.source_place_id),
-    })
+    .insert(courseInput)
     .select("*")
     .single();
 
-  if (error) throw new ApiError(500, error.message);
+  if (error) {
+    if (error.code === "23505" && isVerifiedGoogleCourse) {
+      const racedCourse = await existingGoogleCourse();
+      if (racedCourse) return racedCourse;
+    }
+    throw new ApiError(500, error.message);
+  }
 
   return data;
 }
