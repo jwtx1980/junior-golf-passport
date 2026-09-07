@@ -1,4 +1,5 @@
 {
+  "nodeModulesDir": "auto",
   "tasks": {
     "check:passport-api": "deno check supabase/functions/passport-api/index.ts",
     "check:bootstrap-account": "deno check scripts/bootstrap-account.ts",
