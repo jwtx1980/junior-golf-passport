@@ -3,6 +3,8 @@
 -- prevent concurrent saves from creating the same Google course more than once.
 -- Place IDs are opaque identifiers, so their letter case is intentionally kept.
 
+begin;
+
 lock table
   public.courses,
   public.rounds,
@@ -135,3 +137,5 @@ alter table public.courses
 create unique index if not exists courses_source_place_id_unique_idx
   on public.courses (source_place_id)
   where source_place_id is not null;
+
+commit;
