@@ -76,14 +76,22 @@ CI also starts an isolated Supabase stack and runs `npm run test:api` to verify
 unauthorized and non-member writes, draft/publish transitions, share-token
 revocation, and stamp validation.
 
-Before a production migration, make a local data-and-storage export (the output
-is ignored by git):
+Before a production migration, make a local export. The backup includes every
+application table, paginated Supabase Auth users, every Storage object, and a
+manifest with record counts, byte counts, and SHA-256 checksums:
 
 ```powershell
 $env:SUPABASE_URL="https://PROJECT_REF.supabase.co"
 $env:SUPABASE_SERVICE_ROLE_KEY="..."
 node scripts/backup-production.mjs
+Remove-Item Env:\SUPABASE_SERVICE_ROLE_KEY
 ```
+
+Backups are written under `backups/production-TIMESTAMP/` and are ignored by
+git. They contain sensitive account data, private passport records, share-token
+records, and original uploaded files. Keep them access-restricted and encrypted
+at rest, never commit or upload them to an unapproved service, and delete them
+according to the project's retention policy.
 
 Deploy database migrations:
 
@@ -157,20 +165,23 @@ dashboard.
 
 ## Account Bootstrap
 
-Create or update the real Kara/Jamie accounts with the local bootstrap wrapper.
-It prompts for the Junior Golf Passport service-role key. Do not commit the
-service-role key.
+Create or update the launch owner and administrator accounts with the local
+bootstrap wrapper. It prompts for any omitted account details, both unique
+temporary passwords, and the Junior Golf Passport service-role key. Passwords
+and the service-role key are collected through hidden prompts and must never be
+committed.
 
 ```powershell
-.\scripts\bootstrap-live-accounts.ps1
+.\scripts\bootstrap-live-accounts.ps1 `
+  -OwnerEmail owner@example.com `
+  -OwnerDisplayName "Passport Owner" `
+  -AdminEmail admin@example.com `
+  -AdminDisplayName "Passport Administrator"
 ```
 
-The wrapper sets:
-
-- Kara: `kara.walker5115@gmail.com`, temporary password `password`, owner access,
-  AI access, first-sign-in password update required.
-- Jamie/JW: `jwtx1980@gmail.com`, temporary password `password`, admin access,
-  AI access, first-sign-in password update required.
+The wrapper grants owner access to the first account and administrator access
+to the second. Both receive AI access and must replace the supplied temporary
+password on first sign-in.
 
 ## Domain
 

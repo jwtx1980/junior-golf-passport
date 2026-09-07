@@ -30,7 +30,8 @@
     pendingQuickUploadedCount: 0,
     pendingQuickAchievementsSaved: false,
     quickSaveInFlight: false,
-    quickAiInFlight: false
+    quickAiInFlight: false,
+    passportLoadInFlight: false
   };
   var quick = {
     open: document.getElementById("quick-add-open"),
@@ -104,6 +105,8 @@
   var MAX_PHOTO_DIMENSION = 1600;
   var PHOTO_JPEG_QUALITY = 0.82;
   var PROFILE_PHOTO_CACHE_MAX_AGE_MS = 45 * 60 * 1000;
+  var PASSPORT_LOAD_TIMEOUT_MS = 15000;
+  var PHOTO_LOAD_TIMEOUT_MS = 20000;
 
   function uniqueBy(items, keyFn) {
     var seen = {};
@@ -171,6 +174,33 @@
     setText(quick.photoEditStatus, message);
   }
 
+  function fetchWithTimeout(url, options, timeoutMs) {
+    if (!timeoutMs) return fetch(url, options);
+    var requestOptions = Object.assign({}, options || {});
+    var externalSignal = requestOptions.signal;
+    var controller = new AbortController();
+    var timedOut = false;
+    var forwardAbort = function () { controller.abort(); };
+    if (externalSignal) {
+      if (externalSignal.aborted) controller.abort();
+      else externalSignal.addEventListener("abort", forwardAbort, { once: true });
+    }
+    var timeout = window.setTimeout(function () {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    requestOptions.signal = controller.signal;
+    return fetch(url, requestOptions).catch(function (error) {
+      if (!timedOut) throw error;
+      var timeoutError = new Error("Request timed out");
+      timeoutError.name = "TimeoutError";
+      throw timeoutError;
+    }).finally(function () {
+      window.clearTimeout(timeout);
+      if (externalSignal) externalSignal.removeEventListener("abort", forwardAbort);
+    });
+  }
+
   function authHeaders() {
     return {
       Authorization: "Bearer " + profileState.session.access_token,
@@ -196,16 +226,20 @@
   }
 
   async function api(path, options) {
-    var response = await fetch(config.passportApiBaseUrl + path, {
+    var response = await fetchWithTimeout(config.passportApiBaseUrl + path, {
       method: options && options.method ? options.method : "GET",
       headers: authHeaders(),
       body: options && options.body ? JSON.stringify(options.body) : undefined,
       signal: options && options.signal ? options.signal : undefined
-    });
+    }, options && options.timeoutMs);
     var payload = await response.json().catch(function () {
       return {};
     });
-    if (!response.ok) throw new Error(payload.error || "Request failed");
+    if (!response.ok) {
+      var requestError = new Error(payload.error || "Request failed");
+      requestError.status = response.status;
+      throw requestError;
+    }
     return payload;
   }
 
@@ -1339,6 +1373,27 @@
     }) || null;
   }
 
+  function preservedPhotoDetails(photo, overrides) {
+    var linkedType = photo && photo.linked_type
+      ? photo.linked_type
+      : (photo && photo.post_id ? "memory" : null);
+    var linkedId = photo && (photo.linked_id || photo.post_id) || null;
+    var postId = photo && photo.post_id
+      ? photo.post_id
+      : (linkedType === "memory" ? linkedId : null);
+    var displayOrder = Number(photo && photo.display_order);
+    return Object.assign({
+      caption: photo && photo.caption || "",
+      linked_type: linkedType,
+      linked_id: linkedId,
+      post_id: postId,
+      is_cover: Boolean(photo && photo.is_cover),
+      display_order: Number.isFinite(displayOrder) ? displayOrder : 0,
+      visibility: photo && photo.visibility || "public",
+      is_approved: !photo || photo.is_approved !== false
+    }, overrides || {});
+  }
+
   function openEntryEdit(entryKey) {
     if (!canEditCurrentGolfer()) return;
     var entry = findPublicEntry(entryKey);
@@ -1482,15 +1537,15 @@
     if (upload.error) throw upload.error;
     await api("/photos", {
       method: "POST",
-      body: {
+      body: preservedPhotoDetails(photo, {
         golfer_id: profileState.editableGolfer.id,
         storage_path: upload.data.path,
         caption: details.caption,
-        linked_type: photo.linked_type || null,
-        linked_id: photo.linked_id || null,
         visibility: details.visibility,
-        is_approved: details.is_approved
-      }
+        is_approved: details.is_approved,
+        width: uploadFile.jgpWidth,
+        height: uploadFile.jgpHeight
+      })
     });
     await api("/entries/photos/" + photo.id, { method: "DELETE" });
     return true;
@@ -1510,6 +1565,10 @@
     var caption = quick.photoEditCaption ? quick.photoEditCaption.value.trim() : "";
     var visibility = "public";
     var isApproved = true;
+    var linkedType = linkedTypeForEntryKind(entry.kind);
+    var linkedId = entry.record.id;
+    var postId = linkedType === "memory" ? linkedId : null;
+    var existingPhotos = photosForEntry(entry);
     setPhotoEditStatus("Resizing photo...");
     var uploadFile = await cappedImageFile(file);
     var path = [
@@ -1531,10 +1590,15 @@
         golfer_id: profileState.editableGolfer.id,
         storage_path: upload.data.path,
         caption: caption,
-        linked_type: entry.kind,
-        linked_id: entry.record.id,
+        linked_type: linkedType,
+        linked_id: linkedId,
+        post_id: postId,
+        is_cover: existingPhotos.length === 0,
+        display_order: existingPhotos.length,
         visibility: visibility,
-        is_approved: isApproved
+        is_approved: isApproved,
+        width: uploadFile.jgpWidth,
+        height: uploadFile.jgpHeight
       }
     });
     setPhotoEditStatus("Photo added.");
@@ -1562,7 +1626,7 @@
     if (!replaced) {
       await api("/entries/photos/" + photo.id, {
         method: "PATCH",
-        body: details
+        body: preservedPhotoDetails(photo, details)
       });
     }
     setPhotoEditStatus("Updated.");
@@ -2627,35 +2691,130 @@
     renderGoals(normalized.goals, golfer);
   }
 
-  function renderPassportError(message) {
+  function clearPassportError() {
+    var panel = document.getElementById("passport-load-error");
+    if (panel) panel.remove();
+    Array.from(document.querySelectorAll("[data-passport-error-hidden]")).forEach(function (node) {
+      node.hidden = node.getAttribute("data-passport-error-hidden") === "true";
+      node.removeAttribute("data-passport-error-hidden");
+    });
+  }
+
+  function passportLoadErrorDetails(error) {
+    var status = Number(error && error.status || 0);
+    if (status === 401 || status === 403 || status === 404) {
+      return {
+        title: "Passport unavailable",
+        message: "This passport is private, link-only, or no longer available. Open the complete share link from its owner or sign in.",
+        retry: false
+      };
+    }
+    if (error && error.name === "TimeoutError") {
+      return {
+        title: "The passport is taking longer than expected",
+        message: "The request timed out before any data was changed. Check your connection and try again.",
+        retry: true
+      };
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return {
+        title: "You appear to be offline",
+        message: "Reconnect to the internet, then try loading the passport again.",
+        retry: true
+      };
+    }
+    if (status === 429) {
+      return {
+        title: "The passport service is busy",
+        message: "Too many requests reached the service at once. Wait a moment, then try again.",
+        retry: true
+      };
+    }
+    if (status >= 500) {
+      return {
+        title: "The passport service is temporarily unavailable",
+        message: "The passport information is still safe. The service could not respond just now, so please try again.",
+        retry: true
+      };
+    }
+    return {
+      title: "We could not reach the passport service",
+      message: "The connection was interrupted before the passport loaded. Check your connection and try again.",
+      retry: true
+    };
+  }
+
+  function renderPassportError(message, options) {
+    options = options || {};
     var main = document.querySelector("main");
     if (!main) return;
-    main.innerHTML = [
-      '<section class="profile-section">',
+    var panel = document.getElementById("passport-load-error");
+    if (!panel) {
+      panel = document.createElement("section");
+      panel.id = "passport-load-error";
+      panel.className = "profile-section";
+      panel.setAttribute("role", "alert");
+      var profileHero = main.querySelector(":scope > .profile-hero");
+      if (profileHero) profileHero.insertAdjacentElement("afterend", panel);
+      else main.prepend(panel);
+    }
+    if (!options.preserveContent) {
+      Array.from(main.children).forEach(function (node) {
+        if (node === panel || node.classList.contains("profile-hero")) return;
+        if (!node.hasAttribute("data-passport-error-hidden")) {
+          node.setAttribute("data-passport-error-hidden", node.hidden ? "true" : "false");
+        }
+        node.hidden = true;
+      });
+    }
+    var retryHtml = options.retry
+      ? '<button class="button primary" type="button" data-passport-retry>Try Again</button>'
+      : "";
+    panel.innerHTML = [
       '<div class="section-heading compact-heading">',
-      '<p class="eyebrow">Passport unavailable</p>',
-      "<h1>We could not load this passport.</h1>",
+      '<p class="eyebrow">Passport status</p>',
+      "<h2>" + escapeHtml(options.title || "We could not load this passport.") + "</h2>",
       "<p>" + escapeHtml(message) + "</p>",
-      '<a class="button primary" href="/">Return Home</a>',
+      '<div class="actions">',
+      retryHtml,
+      '<a class="button secondary" href="/account/?return=' + encodeURIComponent(window.location.pathname + window.location.search) + '">Sign In</a>',
+      '<a class="button secondary" href="/">Return Home</a>',
       "</div>",
-      "</section>"
+      "</div>"
     ].join("");
+    var retryButton = panel.querySelector("[data-passport-retry]");
+    if (retryButton) {
+      retryButton.addEventListener("click", function () {
+        retryButton.disabled = true;
+        retryButton.setAttribute("aria-busy", "true");
+        retryButton.textContent = "Trying again...";
+        Promise.resolve(options.retry()).finally(function () {
+          if (!retryButton.isConnected) return;
+          retryButton.disabled = false;
+          retryButton.setAttribute("aria-busy", "false");
+          retryButton.textContent = "Try Again";
+        });
+      });
+    }
   }
 
   async function loadOwnerPassport() {
     if (!canEditCurrentGolfer() || !profileState.editableGolfer) return;
     try {
-      var ownerPassport = await api("/passports/" + encodeURIComponent(profileState.editableGolfer.slug));
+      var ownerPassport = await api("/passports/" + encodeURIComponent(profileState.editableGolfer.slug), {
+        timeoutMs: PASSPORT_LOAD_TIMEOUT_MS
+      });
       (ownerPassport.photos || []).forEach(function (photo) {
         photo.image_url = secureAssetUrl(photo.image_url);
       });
       profileState.ownerEntries = ownerPassport;
+      clearPassportError();
       renderPublicPassport(ownerPassport);
       setText(shareStatus, "");
 
       var photoResults = await Promise.allSettled((ownerPassport.photos || []).map(async function (photo) {
         if (!photo.image_url) return;
-        var response = await fetch(photo.image_url, { headers: authHeaders() });
+        var response = await fetchWithTimeout(photo.image_url, { headers: authHeaders() }, PHOTO_LOAD_TIMEOUT_MS);
         if (!response.ok) throw new Error("Photo request failed");
         photo.image_url = URL.createObjectURL(await response.blob());
         renderPublicPassport(ownerPassport);
@@ -2663,49 +2822,69 @@
       if (photoResults.some(function (result) { return result.status === "rejected"; })) {
         setText(shareStatus, "Passport loaded, but one or more photos could not be displayed. Refresh to retry them.");
       }
-    } catch (e) {
-      setText(
-        shareStatus,
-        "We could not load the passport entries. Nothing was deleted. Refresh the page or sign in again."
-      );
+    } catch (error) {
+      var details = passportLoadErrorDetails(error);
+      var message = details.message + " Nothing was deleted.";
+      setText(shareStatus, message);
+      renderPassportError(message, {
+        title: details.title,
+        retry: details.retry ? loadOwnerPassport : null,
+        preserveContent: Boolean(profileState.publicPassport)
+      });
     }
   }
 
-  function loadPublicPassport() {
+  async function loadPublicPassport() {
     if (!config || !document.body.classList.contains("profile-page")) return;
+    if (profileState.passportLoadInFlight) return;
     var slug = currentPassportSlug();
     var params = new URLSearchParams(window.location.search);
     var shareToken = params.get("share") || "";
     if (!slug && !shareToken) {
-      renderPassportError("This public passport link is missing a golfer name.");
+      renderPassportError("This public passport link is missing a golfer name.", {
+        title: "Passport link incomplete"
+      });
       return;
     }
 
     var endpoint = shareToken
       ? "/passports/share/" + encodeURIComponent(shareToken)
       : "/passports/" + encodeURIComponent(slug);
-    fetch(config.passportApiBaseUrl + endpoint)
-      .then(function (response) {
-        if (!response.ok) throw new Error("Could not load live passport.");
-        return response.json();
-      })
-      .then(function (data) {
-        if (profileState.me && !profileState.editableGolfer && data.golfer && data.golfer.slug) {
-          var row = (profileState.me.golfers || []).find(function (item) {
-            return item.golfers && item.golfers.slug === data.golfer.slug;
-          });
-          profileState.editableGolfer = row && row.golfers ? row.golfers : null;
-          if (profileState.editableGolfer) {
-            renderEditControls();
-            loadOwnerPassport();
-            return;
-          }
+    profileState.passportLoadInFlight = true;
+    try {
+      var response = await fetchWithTimeout(
+        config.passportApiBaseUrl + endpoint,
+        {},
+        PASSPORT_LOAD_TIMEOUT_MS
+      );
+      if (!response.ok) {
+        var responseError = new Error("Could not load live passport.");
+        responseError.status = response.status;
+        throw responseError;
+      }
+      var data = await response.json();
+      clearPassportError();
+      if (profileState.me && !profileState.editableGolfer && data.golfer && data.golfer.slug) {
+        var row = (profileState.me.golfers || []).find(function (item) {
+          return item.golfers && item.golfers.slug === data.golfer.slug;
+        });
+        profileState.editableGolfer = row && row.golfers ? row.golfers : null;
+        if (profileState.editableGolfer) {
+          renderEditControls();
+          await loadOwnerPassport();
+          return;
         }
-        renderPublicPassport(profileState.ownerEntries || data);
-      })
-      .catch(function () {
-        renderPassportError("This passport is private or link-only. Open the complete share link from its owner.");
+      }
+      renderPublicPassport(profileState.ownerEntries || data);
+    } catch (error) {
+      var details = passportLoadErrorDetails(error);
+      renderPassportError(details.message, {
+        title: details.title,
+        retry: details.retry ? loadPublicPassport : null
       });
+    } finally {
+      profileState.passportLoadInFlight = false;
+    }
   }
 
   if (shareButton) {

@@ -510,8 +510,30 @@ async function handleMe(req: Request) {
   return jsonResponse(200, { user, profile, golfers: await dashboardGolfers(user.id, profile) });
 }
 
-async function handlePasswordUpdated(req: Request) {
+function validatedPassword(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new ApiError(400, "A new password is required");
+  }
+  if (value.length < 12) {
+    throw new ApiError(400, "Password must be at least 12 characters");
+  }
+  if (value.length > 128) {
+    throw new ApiError(400, "Password must be 128 characters or fewer");
+  }
+  return value;
+}
+
+async function handleUpdatePassword(req: Request) {
   const user = await requireUser(req);
+  await requireProfile(user);
+  const body = await readJson(req);
+  const password = validatedPassword(body.password);
+
+  const { error: authError } = await adminClient().auth.admin.updateUserById(user.id, {
+    password,
+  });
+  if (authError) throw new ApiError(400, authError.message || "Password could not be updated");
+
   const { data, error } = await adminClient()
     .from("profiles")
     .update({ must_change_password: false })
@@ -586,7 +608,7 @@ async function dashboardGolfers(userId: string, profile: Profile) {
 }
 
 async function handleDashboardEntries(req: Request, golferId: string) {
-  const user = await requireUser(req);
+  const { user } = await requireReadyUser(req);
   if (!golferId) throw new ApiError(400, "golfer_id is required");
   await requireEditableGolfer(user.id, golferId);
 
@@ -1131,19 +1153,35 @@ function updatePayload(kind: string, body: Record<string, unknown>) {
     };
   }
   if (kind === "photos") {
-    return {
-      caption: cleanNullableString(body.caption),
-      linked_type: cleanLinkedType(body.linked_type),
-      linked_id: cleanNullableString(body.linked_id),
-      post_id: cleanNullableString(body.post_id) ||
-        (cleanLinkedType(body.linked_type) === "memory"
-          ? cleanNullableString(body.linked_id)
-          : null),
-      is_cover: cleanBoolean(body.is_cover),
-      display_order: Math.max(0, Math.trunc(cleanNumber(body.display_order) || 0)),
-      visibility: "private",
-      is_approved: false,
-    };
+    const payload: Record<string, unknown> = {};
+    if (Object.hasOwn(body, "caption")) {
+      payload.caption = cleanNullableString(body.caption);
+    }
+    if (Object.hasOwn(body, "linked_type")) {
+      payload.linked_type = cleanLinkedType(body.linked_type);
+    }
+    if (Object.hasOwn(body, "linked_id")) {
+      payload.linked_id = cleanNullableString(body.linked_id);
+    }
+    if (Object.hasOwn(body, "post_id")) {
+      payload.post_id = cleanNullableString(body.post_id);
+    }
+    if (Object.hasOwn(body, "is_cover")) {
+      payload.is_cover = cleanBoolean(body.is_cover);
+    }
+    if (Object.hasOwn(body, "display_order")) {
+      payload.display_order = Math.max(0, Math.trunc(cleanNumber(body.display_order) || 0));
+    }
+    if (Object.hasOwn(body, "visibility")) {
+      payload.visibility = cleanVisibility(body.visibility);
+    }
+    if (Object.hasOwn(body, "is_approved")) {
+      payload.is_approved = cleanBoolean(body.is_approved);
+    }
+    if (!Object.keys(payload).length) {
+      throw new ApiError(400, "At least one photo field is required");
+    }
+    return payload;
   }
   if (kind === "goals") {
     const title = cleanString(body.title);
@@ -1465,6 +1503,30 @@ async function passportBundle(
     ]);
   }
   const empty = Promise.resolve({ data: [], error: null });
+  let achievementsQuery = adminClient().from("achievements")
+    .select("id,post_id,title,achievement_type,achieved_on,value,story")
+    .in("post_id", postIds);
+  let stampsQuery = adminClient().from("memory_stamps").select(
+    "id,post_id,stamp_type,label,achievement_id,x_percent,y_percent,scale,rotation,layer_order,is_visible",
+  ).in("post_id", postIds).order("layer_order", { ascending: true });
+  let roundsQuery = adminClient().from("rounds")
+    .select("id,post_id,played_on,score,holes,tees,story")
+    .in("post_id", postIds);
+  let tournamentsQuery = adminClient().from("tournaments")
+    .select("id,post_id,event_name,played_on,division,score,finish,result_url,story")
+    .in("post_id", postIds);
+  if (!owner) {
+    achievementsQuery = achievementsQuery.eq("is_approved", true).in("visibility", [
+      "public",
+      "unlisted",
+    ]);
+    stampsQuery = stampsQuery.eq("is_visible", true);
+    roundsQuery = roundsQuery.eq("is_approved", true).in("visibility", ["public", "unlisted"]);
+    tournamentsQuery = tournamentsQuery.eq("is_approved", true).in("visibility", [
+      "public",
+      "unlisted",
+    ]);
+  }
   const [
     achievementsResult,
     goalsResult,
@@ -1473,31 +1535,14 @@ async function passportBundle(
     tournamentsResult,
     courseHistoryResult,
   ] = await Promise.all([
-    postIds.length
-      ? adminClient().from("achievements")
-        .select("id,post_id,title,achievement_type,achieved_on,value,story").in(
-          "post_id",
-          postIds,
-        )
-      : empty,
+    postIds.length ? achievementsQuery : empty,
     adminClient().from("goals")
       .select("id,title,description,progress_label,status,sort_order").eq("golfer_id", golferId)
       .eq("is_approved", true).in("visibility", ["public", "unlisted"])
       .order("sort_order", { ascending: true }),
-    postIds.length
-      ? adminClient().from("memory_stamps").select(
-        "id,post_id,stamp_type,label,achievement_id,x_percent,y_percent,scale,rotation,layer_order,is_visible",
-      ).in("post_id", postIds).order("layer_order", { ascending: true })
-      : empty,
-    postIds.length
-      ? adminClient().from("rounds").select("id,post_id,played_on,score,holes,tees,story")
-        .in("post_id", postIds)
-      : empty,
-    postIds.length
-      ? adminClient().from("tournaments")
-        .select("id,post_id,event_name,played_on,division,score,finish,result_url,story")
-        .in("post_id", postIds)
-      : empty,
+    postIds.length ? stampsQuery : empty,
+    postIds.length ? roundsQuery : empty,
+    postIds.length ? tournamentsQuery : empty,
     courseHistoryQuery,
   ]);
   for (
@@ -1968,8 +2013,11 @@ async function route(req: Request) {
   if (req.method === "GET" && mediaPhotoMatch) return handlePhotoAsset(req, mediaPhotoMatch[1]);
   if (req.method === "GET" && pathname === "/me") return handleMe(req);
   if (req.method === "PATCH" && pathname === "/me") return handleUpdateMe(req);
-  if (req.method === "POST" && pathname === "/me/password-updated") {
-    return handlePasswordUpdated(req);
+  if (
+    req.method === "POST" &&
+    ["/me/password", "/me/password-updated"].includes(pathname)
+  ) {
+    return handleUpdatePassword(req);
   }
   if (req.method === "GET" && pathname === "/dashboard/golfers") return handleDashboardGolfers(req);
   const dashboardEntriesMatch = pathname.match(/^\/dashboard\/golfers\/([^/]+)\/entries$/);

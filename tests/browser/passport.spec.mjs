@@ -75,6 +75,7 @@ function bundle(owner = false, options = {}) {
 
 async function mockApi(page, options = {}) {
   let failedFirstStamp = false;
+  let failedFirstPublicPassport = false;
   await page.route(`${apiOrigin}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/passport-api/, "");
@@ -105,6 +106,10 @@ async function mockApi(page, options = {}) {
       return route.fulfill({ status: 404, json: { error: "Passport not found" } });
     }
     if (path === "/passports/public-golfer") {
+      if (options.failFirstPublicPassport && !failedFirstPublicPassport) {
+        failedFirstPublicPassport = true;
+        return route.fulfill({ status: 503, json: { error: "Service unavailable" } });
+      }
       return route.fulfill({
         json: { ...bundle(false, options), golfer: { ...golfer, slug: "public-golfer", passport_mode: "public" } }
       });
@@ -124,6 +129,11 @@ async function mockApi(page, options = {}) {
           golfers: options.owner ? [{ member_role: "owner", golfers: golfer }] : []
         }
       });
+    }
+    if (path === "/me/password" && route.request().method() === "POST") {
+      const body = JSON.parse(route.request().postData() || "{}");
+      if (options.onPasswordUpdate) options.onPasswordUpdate(body);
+      return route.fulfill({ json: { updated: true } });
     }
     if (path === "/features") {
       return route.fulfill({ json: { built_in_ai_configured: Boolean(options.ai) } });
@@ -160,7 +170,8 @@ async function mockApi(page, options = {}) {
       return route.fulfill({ json: { post: { id: posts[0].id, publication_status: "draft" } } });
     }
     if (path === "/photos" && route.request().method() === "POST") {
-      if (options.onPhotoMutation) options.onPhotoMutation("create");
+      const body = JSON.parse(route.request().postData() || "{}");
+      if (options.onPhotoMutation) options.onPhotoMutation("create", body);
       return route.fulfill({ status: 201, json: { photo: { id: "new-photo" } } });
     }
     if (/^\/posts\/[^/]+\/unpublish$/.test(path) && route.request().method() === "POST") {
@@ -169,6 +180,11 @@ async function mockApi(page, options = {}) {
     if (/^\/entries\/photos\/[^/]+$/.test(path) && route.request().method() === "DELETE") {
       if (options.onPhotoMutation) options.onPhotoMutation("delete");
       return route.fulfill({ json: { deleted: true } });
+    }
+    if (/^\/entries\/photos\/[^/]+$/.test(path) && route.request().method() === "PATCH") {
+      const body = JSON.parse(route.request().postData() || "{}");
+      if (options.onPhotoMutation) options.onPhotoMutation("update", body);
+      return route.fulfill({ json: { photo: body } });
     }
     if (/^\/posts\/[^/]+\/stamps$/.test(path) && route.request().method() === "PUT") {
       if (options.onStampAttempt) options.onStampAttempt();
@@ -227,6 +243,16 @@ test("public course filter is URL-addressable and keeps the chronological feed",
   await expect(page).toHaveURL(/course=/);
   await expect(page.locator(".scrapbook-feed .memory-post")).toHaveCount(2);
   await expect(page.locator(".course-date-links a")).toHaveCount(2);
+});
+
+test("a transient passport outage shows a retry and recovers in place", async ({ page }) => {
+  await mockApi(page, { failFirstPublicPassport: true });
+  await page.goto("/passport/?golfer=public-golfer");
+  await expect(page.getByRole("heading", { name: "The passport service is temporarily unavailable" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try Again" })).toBeVisible();
+  await page.getByRole("button", { name: "Try Again" }).click();
+  await expect(page.getByRole("heading", { name: "Grand Bear memory" })).toBeVisible();
+  await expect(page.locator("#passport-load-error")).toHaveCount(0);
 });
 
 test("one-post course selection opens that post directly", async ({ page }) => {
@@ -441,7 +467,7 @@ test("owner can replace a photo and the old photo is deleted", async ({ page }) 
       is_cover: true,
       display_order: 0
     }],
-    onPhotoMutation: (value) => mutations.push(value)
+    onPhotoMutation: (action, body) => mutations.push({ action, body })
   });
   await page.route("https://znstslovujtpmydnrcxf.supabase.co/storage/v1/object/**", (route) =>
     route.fulfill({ status: 200, json: { Key: "test/replacement.jpg" } })
@@ -457,7 +483,151 @@ test("owner can replace a photo and the old photo is deleted", async ({ page }) 
     )
   });
   await page.locator("#quick-photo-edit-save").click();
-  await expect.poll(() => mutations).toEqual(["create", "delete"]);
+  await expect.poll(() => mutations.map((item) => item.action)).toEqual(["create", "delete"]);
+  expect(mutations[0].body).toMatchObject({
+    linked_type: "memory",
+    linked_id: posts[0].id,
+    post_id: posts[0].id,
+    is_cover: true,
+    display_order: 0
+  });
+});
+
+test("adding a photo uses singular linkage and preserves post ordering metadata", async ({ page }) => {
+  await installSession(page);
+  let createdPhoto = null;
+  await mockApi(page, {
+    owner: true,
+    onPhotoMutation: (action, body) => {
+      if (action === "create") createdPhoto = body;
+    }
+  });
+  await page.route("https://znstslovujtpmydnrcxf.supabase.co/storage/v1/object/**", (route) =>
+    route.fulfill({ status: 200, json: { Key: "test/added.jpg", path: "test/added.jpg" } })
+  );
+  await page.goto("/Kara/");
+  await page.getByRole("button", { name: "+ Add Photo" }).first().click();
+  await page.locator("#quick-photo-edit-file").setInputFiles({
+    name: "added.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64"
+    )
+  });
+  await page.locator("#quick-photo-edit-save").click();
+  await expect.poll(() => createdPhoto).not.toBeNull();
+  expect(createdPhoto).toMatchObject({
+    linked_type: "memory",
+    linked_id: posts[0].id,
+    post_id: posts[0].id,
+    is_cover: true,
+    display_order: 0
+  });
+});
+
+test("caption-only photo edits retain linkage, cover, and order", async ({ page }) => {
+  await installSession(page);
+  let updatedPhoto = null;
+  await mockApi(page, {
+    owner: true,
+    photos: [{
+      id: "caption-photo",
+      post_id: posts[0].id,
+      linked_type: "memory",
+      linked_id: posts[0].id,
+      image_url: "/assets/junior-golf-hero.png",
+      caption: "Old caption",
+      is_cover: true,
+      display_order: 2
+    }],
+    onPhotoMutation: (action, body) => {
+      if (action === "update") updatedPhoto = body;
+    }
+  });
+  await page.goto("/Kara/");
+  await page.getByRole("button", { name: "Edit Photo" }).first().click();
+  await page.locator("#quick-photo-edit-caption").fill("Updated caption");
+  await page.locator("#quick-photo-edit-save").click();
+  await expect.poll(() => updatedPhoto).not.toBeNull();
+  expect(updatedPhoto).toMatchObject({
+    caption: "Updated caption",
+    linked_type: "memory",
+    linked_id: posts[0].id,
+    post_id: posts[0].id,
+    is_cover: true,
+    display_order: 2
+  });
+});
+
+test("account password changes use the authenticated API route", async ({ page }) => {
+  await installSession(page);
+  let passwordBody = null;
+  await mockApi(page, {
+    owner: true,
+    onPasswordUpdate: (body) => { passwordBody = body; }
+  });
+  await page.goto("/account/");
+  await expect(page.locator("#account-app")).toBeVisible();
+  await page.locator("#settings-password").fill("A-secure-new-password");
+  await page.locator("#settings-save").click();
+  await expect.poll(() => passwordBody).toEqual({ password: "A-secure-new-password" });
+});
+
+test("account sign-in rejects protocol-relative return URLs", async ({ page }) => {
+  await mockApi(page);
+  await page.route("https://znstslovujtpmydnrcxf.supabase.co/auth/v1/token**", (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        access_token: "signed-in-access-token",
+        refresh_token: "signed-in-refresh-token",
+        expires_in: 3600,
+        token_type: "bearer",
+        user: {
+          id: "00000000-0000-4000-8000-000000000301",
+          aud: "authenticated",
+          role: "authenticated",
+          email: "parent@example.test"
+        }
+      }
+    })
+  );
+  await page.goto("/account/?return=//evil.example/steal");
+  await page.locator("#account-email").fill("parent@example.test");
+  await page.locator("#account-password").fill("password");
+  await page.locator("#account-sign-in").click();
+  await expect(page.locator("#account-app")).toBeVisible();
+  expect(new URL(page.url()).origin).toBe("http://127.0.0.1:4173");
+  await expect(page).toHaveURL(/\/account\//);
+});
+
+test("golfer directory retry is exclusive and renders untrusted names as text", async ({ page }) => {
+  let attempts = 0;
+  await page.route(`${apiOrigin}/passport-api/passports`, (route) => {
+    attempts += 1;
+    if (attempts === 1) {
+      return route.fulfill({ status: 503, json: { error: "Unavailable" } });
+    }
+    return route.fulfill({
+      json: {
+        golfers: [{
+          slug: "safe-golfer",
+          display_name: '<img src=x onerror="window.__directoryXss=true">',
+          home_state: "Texas"
+        }]
+      }
+    });
+  });
+  await page.goto("/golfers/");
+  await expect(page.locator("#golfer-error")).toBeVisible();
+  await expect(page.locator("#golfer-empty-state")).toBeHidden();
+  await expect(page.locator("#golfer-search-status")).toBeHidden();
+  await page.locator("#golfer-retry").click();
+  await expect(page.locator("[data-golfer-card]")).toContainText("<img src=x");
+  await expect(page.locator("[data-golfer-card] img")).toHaveCount(0);
+  await expect(page.locator("#golfer-error")).toBeHidden();
+  expect(await page.evaluate(() => window.__directoryXss)).toBeUndefined();
 });
 
 test("dashboard route returns to the account surface", async ({ page }) => {

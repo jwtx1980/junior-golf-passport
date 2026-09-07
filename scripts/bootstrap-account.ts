@@ -26,10 +26,10 @@ function usage(): never {
   throw new Error(
     [
       "Usage:",
+      '  $env:JGP_BOOTSTRAP_PASSWORD = "<temporary-password>"',
       "  deno run --allow-env --allow-net scripts/bootstrap-account.ts \\",
-      "    --email kara@example.com \\",
-      "    --password password \\",
-      '    --display-name "Kara Walker" \\',
+      "    --email owner@example.com \\",
+      '    --display-name "Passport Owner" \\',
       "    --profile-role owner \\",
       "    --member-role owner \\",
       "    --golfer-slug kara \\",
@@ -39,6 +39,7 @@ function usage(): never {
       "Required environment:",
       "  JGP_SUPABASE_URL or SUPABASE_URL",
       "  JGP_SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SERVICE_ROLE_KEY",
+      "  JGP_BOOTSTRAP_PASSWORD when --password is omitted for a new user",
     ].join("\n"),
   );
 }
@@ -109,7 +110,8 @@ function bootstrapArgs(): BootstrapArgs {
   const args = parseCliArgs(Deno.args);
   return {
     email: requiredText(args, "email").toLowerCase(),
-    password: optionalText(args, "password"),
+    password: optionalText(args, "password") ||
+      Deno.env.get("JGP_BOOTSTRAP_PASSWORD") || undefined,
     displayName: requiredText(args, "displayName"),
     profileRole: choice(
       optionalText(args, "profileRole"),

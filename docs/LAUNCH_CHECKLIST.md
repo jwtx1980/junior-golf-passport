@@ -17,15 +17,24 @@ passport prototype to a live, usable account-backed product.
 - Built-in AI Edge Function route with entitlement checks.
 - Server-side course lookup route and dashboard controls.
 - Supabase Storage photo uploads with signed public/dashboard URLs.
-- Real Kara and Jamie/JW auth accounts with AI access and Kara passport access.
+- Launch owner and administrator auth accounts with AI access and passport access.
 
 ## Needs User Input
 
-1. Kara/Jamie need to sign in once and replace the temporary password.
+1. Each launch account needs to sign in once and replace its temporary password.
 2. Decide whether new public signups should create their first golfer profile
    automatically or by using the current dashboard form.
 3. Decide when to enable subscriptions. Manual logging and copy-prompt AI should
    stay free.
+
+## Production Backup Gate
+
+Before each production migration, run `node scripts/backup-production.mjs` as
+described in the README and verify that `manifest.json` lists all application
+tables, Auth users, and Storage objects. The generated `backups/` directory
+contains restricted account data, private records, share-token records, and
+uploads; keep it access-restricted and encrypted, never commit it, and remove it
+according to the project's retention policy.
 
 ## Supabase Secrets
 
@@ -68,22 +77,28 @@ Expected result after both keys are configured:
 }
 ```
 
-## Real Account Bootstrap
+## Launch Account Bootstrap
 
-Run this only after the service-role key is available. The wrapper uses the real
-Kara/Jamie emails and temporary passwords:
+Run this only after the service-role key is available. The wrapper prompts for
+any omitted account details, two unique temporary passwords, and the
+service-role key. Secret values are never stored in the repository:
 
 ```powershell
-.\scripts\bootstrap-live-accounts.ps1
+.\scripts\bootstrap-live-accounts.ps1 `
+  -OwnerEmail owner@example.com `
+  -OwnerDisplayName "Passport Owner" `
+  -AdminEmail admin@example.com `
+  -AdminDisplayName "Passport Administrator"
 ```
 
 It creates or updates:
 
-- Kara: `kara.walker5115@gmail.com`, owner of Kara's passport, AI access enabled,
-  temporary password `password`, must change password on first sign-in.
-- Jamie/JW: `jwtx1980@gmail.com`, admin, owner member of Kara's passport, AI
-  access enabled, temporary password `password`, must change password on first
-  sign-in.
+- An owner account with passport membership and AI access.
+- An administrator account with passport membership and AI access.
+
+Both accounts must change the operator-supplied temporary password on first
+sign-in. Use different passwords for the two accounts and deliver them through
+an approved secure channel.
 
 The lower-level Deno script is still available for custom accounts:
 `scripts/bootstrap-account.ts`.
@@ -111,11 +126,11 @@ limited because it does not call our OpenAI key.
 
 ## Verification Gates
 
-- Kara can sign in with the temporary password and is forced to update it.
-- Kara can add a manual private note without using AI.
-- Kara can generate a `Use Your Own AI` prompt, paste JSON back, review, and
+- The owner can sign in with the temporary password and is forced to update it.
+- The owner can add a manual private note without using AI.
+- The owner can generate a `Use Your Own AI` prompt, paste JSON back, review, and
   save.
-- Kara can use `Draft With AI` only after `OPENAI_API_KEY` is configured.
+- The owner can use `Draft With AI` only after `OPENAI_API_KEY` is configured.
 - Course lookup returns Google Places candidates only after
   `GOOGLE_PLACES_API_KEY` is configured.
 - Public Kara page shows only approved public or unlisted content.

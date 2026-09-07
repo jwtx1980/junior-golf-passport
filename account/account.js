@@ -16,6 +16,16 @@
   function slugify(value) {
     return String(value || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
   }
+  function safeReturnPath(value) {
+    if (!value || value.charAt(0) !== "/" || value.slice(0, 2) === "//") return "";
+    try {
+      var target = new URL(value, location.origin);
+      if (target.origin !== location.origin) return "";
+      return target.pathname + target.search + target.hash;
+    } catch (_error) {
+      return "";
+    }
+  }
   async function api(path, options) {
     var response = await fetch(config.passportApiBaseUrl + path, {
       method: options && options.method || "GET",
@@ -92,8 +102,8 @@
     if (result.error) throw result.error;
     state.session = result.data.session;
     await load();
-    var returnTo = new URLSearchParams(location.search).get("return");
-    if (returnTo && returnTo.charAt(0) === "/") location.href = returnTo;
+    var returnTo = safeReturnPath(new URLSearchParams(location.search).get("return"));
+    if (returnTo) location.href = returnTo;
   }
   async function signUp() {
     var result = await client.auth.signUp({
@@ -142,9 +152,7 @@
     var name = byId("settings-name").value.trim();
     var password = byId("settings-password").value;
     if (password) {
-      var result = await client.auth.updateUser({ password: password });
-      if (result.error) throw result.error;
-      await api("/me/password-updated", { method: "POST" });
+      await api("/me/password", { method: "POST", body: { password: password } });
       byId("settings-password").value = "";
     }
     if (name) await api("/me", { method: "PATCH", body: { display_name: name } });

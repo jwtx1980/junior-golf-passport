@@ -42,8 +42,12 @@
         <p id="golfer-search-status" role="status" aria-live="polite">Loading public golfers…</p>
       </section>
 
-      <section class="golfer-directory" id="golfer-directory" aria-label="Public golfer profiles">
-        <p class="empty-state" id="golfer-empty-state">No public golfers are listed yet.</p>
+      <section class="golfer-directory" id="golfer-directory" aria-label="Public golfer profiles" aria-busy="true">
+        <p class="empty-state" id="golfer-empty-state" hidden>No public golfers are listed yet.</p>
+        <div class="empty-state" id="golfer-error" role="alert" hidden>
+          <p id="golfer-error-message">The public golfer directory could not be loaded.</p>
+          <button class="button primary" id="golfer-retry" type="button">Try Again</button>
+        </div>
       </section>
     </main>
 
@@ -63,6 +67,10 @@
         var cards = [];
         var status = document.getElementById("golfer-search-status");
         var empty = document.getElementById("golfer-empty-state");
+        var directory = document.getElementById("golfer-directory");
+        var errorPanel = document.getElementById("golfer-error");
+        var errorMessage = document.getElementById("golfer-error-message");
+        var retry = document.getElementById("golfer-retry");
 
         function updateDirectory() {
           var term = search ? search.value.trim().toLowerCase() : "";
@@ -74,33 +82,119 @@
             if (match) visible += 1;
           });
           if (status) status.textContent = visible === 1 ? "1 public golfer" : visible + " public golfers";
-          if (empty) empty.hidden = visible !== 0;
+          if (empty) {
+            empty.textContent = cards.length
+              ? "No public golfers match that search."
+              : "No public golfers are listed yet.";
+            empty.hidden = visible !== 0;
+          }
         }
 
         if (search) search.addEventListener("input", updateDirectory);
-        if (!window.JGP_CONFIG) {
-          status.textContent = "Directory unavailable";
-          return;
+
+        function golferCard(golfer) {
+          var link = document.createElement("a");
+          var slug = String(golfer.slug || "");
+          link.className = "golfer-card";
+          link.href = slug === "kara" ? "/Kara/" : "/passport/?golfer=" + encodeURIComponent(slug);
+          link.setAttribute("data-golfer-card", "");
+          link.setAttribute("data-search-text", [golfer.display_name, golfer.home_state].join(" "));
+
+          var initials = String(golfer.display_name || "J").split(/\s+/).map(function (part) {
+            return part.charAt(0);
+          }).join("").slice(0, 2);
+          var avatar = document.createElement("span");
+          avatar.className = "golfer-avatar";
+          avatar.setAttribute("aria-hidden", "true");
+          avatar.textContent = initials;
+
+          var details = document.createElement("span");
+          var name = document.createElement("strong");
+          var state = document.createElement("small");
+          name.textContent = golfer.display_name || "Junior golfer";
+          state.textContent = golfer.home_state || "";
+          details.append(name, state);
+
+          var action = document.createElement("em");
+          action.textContent = "Open Passport";
+          link.append(avatar, details, action);
+          return link;
         }
-        fetch(window.JGP_CONFIG.passportApiBaseUrl + "/passports")
-          .then(function (response) { return response.ok ? response.json() : Promise.reject(); })
+
+        function setDirectoryLoading() {
+          directory.setAttribute("aria-busy", "true");
+          status.hidden = false;
+          status.textContent = "Loading public golfers…";
+          cards.forEach(function (card) {
+            card.hidden = true;
+          });
+          empty.hidden = true;
+          errorPanel.hidden = true;
+          retry.disabled = true;
+        }
+
+        function showDirectoryError(message) {
+          cards.forEach(function (card) { card.remove(); });
+          cards = [];
+          directory.setAttribute("aria-busy", "false");
+          status.hidden = true;
+          empty.hidden = true;
+          errorMessage.textContent = message;
+          errorPanel.hidden = false;
+          retry.disabled = false;
+        }
+
+        function loadDirectory() {
+          setDirectoryLoading();
+          if (!window.JGP_CONFIG || !window.JGP_CONFIG.passportApiBaseUrl) {
+            showDirectoryError("The golfer directory is not configured. Please try again later.");
+            return Promise.resolve();
+          }
+          var controller = new AbortController();
+          var timedOut = false;
+          var timeout = window.setTimeout(function () {
+            timedOut = true;
+            controller.abort();
+          }, 12000);
+          return fetch(window.JGP_CONFIG.passportApiBaseUrl + "/passports", { signal: controller.signal })
+          .then(function (response) {
+            if (!response.ok) {
+              var requestError = new Error("Directory request failed");
+              requestError.status = response.status;
+              throw requestError;
+            }
+            return response.json();
+          })
           .then(function (payload) {
             var golfers = Array.isArray(payload.golfers) ? payload.golfers : [];
-            document.getElementById("golfer-directory").innerHTML = golfers.map(function (golfer) {
-              var initials = String(golfer.display_name || "J").split(/\s+/).map(function (part) {
-                return part.charAt(0);
-              }).join("").slice(0, 2);
-              var href = golfer.slug === "kara" ? "/Kara/" : "/passport/?golfer=" + encodeURIComponent(golfer.slug);
-              return '<a class="golfer-card" href="' + href + '" data-golfer-card data-search-text="' +
-                [golfer.display_name, golfer.home_state].join(" ").replace(/"/g, "&quot;") + '"><span class="golfer-avatar" aria-hidden="true">' +
-                initials + '</span><span><strong>' + golfer.display_name + '</strong><small>' +
-                (golfer.home_state || "") + '</small></span><em>Open Passport</em></a>';
-            }).join("") + '<p class="empty-state" id="golfer-empty-state" hidden>No public golfers match that search.</p>';
-            cards = Array.from(document.querySelectorAll("[data-golfer-card]"));
-            empty = document.getElementById("golfer-empty-state");
+            cards.forEach(function (card) { card.remove(); });
+            cards = golfers.map(golferCard);
+            cards.forEach(function (card) { directory.insertBefore(card, empty); });
+            directory.setAttribute("aria-busy", "false");
+            status.hidden = false;
+            errorPanel.hidden = true;
             updateDirectory();
           })
-          .catch(function () { status.textContent = "Directory unavailable"; });
+          .catch(function (error) {
+            if (timedOut) {
+              showDirectoryError("The golfer directory took too long to respond. Check your connection and try again.");
+              return;
+            }
+            if (navigator.onLine === false) {
+              showDirectoryError("You appear to be offline. Reconnect, then try again.");
+              return;
+            }
+            showDirectoryError(error && error.status >= 500
+              ? "The golfer directory is temporarily unavailable. Please try again."
+              : "The public golfer directory could not be loaded. Check your connection and try again.");
+          })
+          .finally(function () {
+            window.clearTimeout(timeout);
+          });
+        }
+
+        retry.addEventListener("click", loadDirectory);
+        loadDirectory();
       }());
     </script>
   </body>

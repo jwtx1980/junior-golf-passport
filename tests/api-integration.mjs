@@ -23,7 +23,7 @@ async function createTestUser(email) {
   });
   const signedIn = await client.auth.signInWithPassword({ email, password });
   assert.ifError(signedIn.error);
-  return { id: created.data.user.id, token: signedIn.data.session.access_token };
+  return { id: created.data.user.id, token: signedIn.data.session.access_token, client };
 }
 
 async function request(path, { token, method = "GET", body } = {}) {
@@ -83,6 +83,52 @@ const membership = await admin.from("golfer_members").insert({
 });
 assert.ifError(membership.error);
 
+const passwordGate = await admin.from("profiles")
+  .update({ must_change_password: true })
+  .eq("id", owner.id);
+assert.ifError(passwordGate.error);
+assert.equal((await request(`/dashboard/golfers/${golferInsert.data.id}/entries`, {
+  token: owner.token
+})).status, 403);
+
+const legacyBypass = await request("/me/password-updated", {
+  token: owner.token,
+  method: "POST"
+});
+assert.equal(legacyBypass.status, 400);
+const stillLocked = await admin.from("profiles")
+  .select("must_change_password")
+  .eq("id", owner.id)
+  .single();
+assert.ifError(stillLocked.error);
+assert.equal(stillLocked.data.must_change_password, true);
+
+const shortPassword = await request("/me/password", {
+  token: owner.token,
+  method: "POST",
+  body: { password: "too-short" }
+});
+assert.equal(shortPassword.status, 400);
+
+const updatedPassword = `Updated-${suffix}-Passport!`;
+const changedPassword = await request("/me/password", {
+  token: owner.token,
+  method: "POST",
+  body: { password: updatedPassword }
+});
+assert.equal(changedPassword.status, 200);
+assert.equal(changedPassword.body.profile.must_change_password, false);
+const readyClient = createClient(supabaseUrl, anonKey, {
+  auth: { persistSession: false, autoRefreshToken: false }
+});
+const readySignIn = await readyClient.auth.signInWithPassword({
+  email: ownerEmail,
+  password: updatedPassword
+});
+assert.ifError(readySignIn.error);
+owner.client = readyClient;
+owner.token = readySignIn.data.session.access_token;
+
 const postBody = {
   golfer_id: golferInsert.data.id,
   title: "Private first draft",
@@ -106,7 +152,7 @@ assert.equal(created.body.post.publication_status, "draft");
 const postId = created.body.post.id;
 
 photoStoragePath = `${golferInsert.data.id}/integration-${suffix}.png`;
-const uploadedPhoto = await admin.storage.from("passport-photos").upload(
+const uploadedPhoto = await owner.client.storage.from("passport-photos").upload(
   photoStoragePath,
   Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
@@ -129,6 +175,29 @@ const photo = await request("/photos", {
   }
 });
 assert.equal(photo.status, 201);
+const patchedPhoto = await request(`/entries/photos/${photo.body.photo.id}`, {
+  token: owner.token,
+  method: "PATCH",
+  body: { caption: "Caption-only update" }
+});
+assert.equal(patchedPhoto.status, 200);
+assert.equal(patchedPhoto.body.entry.caption, "Caption-only update");
+assert.equal(patchedPhoto.body.entry.linked_type, "memory");
+assert.equal(patchedPhoto.body.entry.post_id, postId);
+const storedPhoto = await admin.from("photos")
+  .select("linked_type,linked_id,post_id,is_cover,display_order,visibility,is_approved")
+  .eq("id", photo.body.photo.id)
+  .single();
+assert.ifError(storedPhoto.error);
+assert.deepEqual(storedPhoto.data, {
+  linked_type: "memory",
+  linked_id: postId,
+  post_id: postId,
+  is_cover: true,
+  display_order: 0,
+  visibility: "private",
+  is_approved: false
+});
 const protectedImage = await fetch(photo.body.photo.image_url, {
   headers: {
     Authorization: `Bearer ${owner.token}`,
@@ -181,6 +250,44 @@ assert.equal((await request(`/posts/${postId}/publish`, {
   method: "POST"
 })).status, 200);
 
+const linkedRound = await admin.from("rounds").select("id").eq("post_id", postId).single();
+assert.ifError(linkedRound.error);
+const hiddenRound = await admin.from("rounds")
+  .update({ visibility: "private", is_approved: false })
+  .eq("id", linkedRound.data.id);
+assert.ifError(hiddenRound.error);
+const hiddenAchievement = await admin.from("achievements").insert({
+  golfer_id: golferInsert.data.id,
+  post_id: postId,
+  title: "Private achievement",
+  visibility: "private",
+  is_approved: false
+});
+assert.ifError(hiddenAchievement.error);
+const hiddenTournament = await admin.from("tournaments").insert({
+  golfer_id: golferInsert.data.id,
+  post_id: postId,
+  event_name: "Private tournament",
+  visibility: "private",
+  is_approved: false
+});
+assert.ifError(hiddenTournament.error);
+const hiddenStamp = await admin.from("memory_stamps").insert({
+  post_id: postId,
+  stamp_type: "custom",
+  label: "Private stamp",
+  is_visible: false
+});
+assert.ifError(hiddenStamp.error);
+
+const ownerWithPrivateDetails = await request(`/passports/${golferInsert.data.slug}`, {
+  token: owner.token
+});
+assert.equal(ownerWithPrivateDetails.status, 200);
+assert.equal(ownerWithPrivateDetails.body.posts[0].achievements.length, 1);
+assert.equal(ownerWithPrivateDetails.body.posts[0].tournament.event_name, "Private tournament");
+assert.equal(ownerWithPrivateDetails.body.stamps.length, 2);
+
 const share = await request(`/passports/${golferInsert.data.id}/share-tokens`, {
   token: owner.token,
   method: "POST",
@@ -191,6 +298,18 @@ const shared = await request(`/passports/share/${share.body.share.token}`);
 assert.equal(shared.status, 200);
 assert.equal(shared.body.posts.length, 1);
 assert.equal("private_note" in shared.body.posts[0], false);
+assert.equal(shared.body.posts[0].round, null);
+assert.equal(shared.body.posts[0].tournament, null);
+assert.deepEqual(shared.body.posts[0].achievements, []);
+assert.deepEqual(shared.body.achievements, []);
+assert.equal(shared.body.stamps.length, 1);
+assert.equal(shared.body.stamps[0].label, "First birdie");
+
+const directMutation = await owner.client.from("memories")
+  .update({ title: "Bypassed API" })
+  .eq("id", postId);
+assert(directMutation.error, "Authenticated PostgREST mutations must be revoked");
+assert.equal(directMutation.error.code, "42501");
 
 assert.equal((await request(
   `/passports/${golferInsert.data.id}/share-tokens/${share.body.share.id}/revoke`,

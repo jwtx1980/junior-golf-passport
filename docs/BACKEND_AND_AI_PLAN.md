@@ -36,11 +36,12 @@ public profile directly to one login identity.
 
 Initial users:
 
-- Kara: first real golfer/user, `kara.walker5115@gmail.com`, temporary password
-  `password`.
-- Jamie/JW account: `jwtx1980@gmail.com`, admin/owner access.
+- An owner account for the first real golfer profile.
+- A separate administrator account with owner membership on that profile.
 
-Kara's temporary password should not be treated as permanent. Add a profile flag:
+Bootstrap each account with a different operator-supplied temporary password
+that is never committed. Temporary passwords should not be treated as
+permanent. Add a profile flag:
 
 ```text
 must_change_password = true
@@ -67,7 +68,8 @@ Suggested AI entitlement:
 has_ai_access = true | false
 ```
 
-Kara should start with `has_ai_access = true`. Jamie/JW probably should too.
+The launch owner and administrator accounts should start with
+`has_ai_access = true`.
 
 ## Free Manual Logging
 
