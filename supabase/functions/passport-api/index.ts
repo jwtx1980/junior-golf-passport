@@ -402,8 +402,26 @@ function googlePlacesErrorMessage(message: string) {
   return message || "Course lookup failed";
 }
 
+function clientFacingSignedUrl(value: string | undefined, req: Request) {
+  if (!value) return null;
+  try {
+    const signed = new URL(value);
+    const publicOrigin = new URL(requestApiBase(req));
+    const internalHostname = signed.hostname === "kong" ||
+      signed.hostname.startsWith("supabase_kong_");
+    if (internalHostname) {
+      signed.protocol = publicOrigin.protocol;
+      signed.host = publicOrigin.host;
+    }
+    return signed.toString();
+  } catch (_error) {
+    return value;
+  }
+}
+
 async function addSignedPhotoUrls<T extends Record<string, unknown>>(
   photos: T[],
+  req: Request,
   expiresIn = 60 * 60,
 ) {
   if (!photos.length) return [];
@@ -419,7 +437,7 @@ async function addSignedPhotoUrls<T extends Record<string, unknown>>(
 
     return {
       ...photo,
-      signed_url: error ? null : data?.signedUrl || null,
+      signed_url: error ? null : clientFacingSignedUrl(data?.signedUrl, req),
     };
   }));
 
@@ -586,7 +604,7 @@ async function handleDashboardEntries(req: Request, golferId: string) {
     memories: memories.data || [],
     achievements: achievements.data || [],
     tournaments: tournaments.data || [],
-    photos: await addSignedPhotoUrls(photos.data || []),
+    photos: await addSignedPhotoUrls(photos.data || [], req),
     goals: goals.data || [],
   });
 }
@@ -1010,7 +1028,7 @@ async function handleCreatePhoto(req: Request) {
     .single();
 
   if (error) throw new ApiError(500, error.message);
-  const [signedPhoto] = await addSignedPhotoUrls([data as Record<string, unknown>]);
+  const [signedPhoto] = await addSignedPhotoUrls([data as Record<string, unknown>], req);
   return jsonResponse(201, {
     photo: safePhoto(signedPhoto || data as Record<string, unknown>, requestApiBase(req)),
   });
@@ -1104,7 +1122,7 @@ async function handleReplaceProfilePhoto(req: Request, golferIdValue: string) {
     await client.storage.from(photoBucket).remove([previousPath]);
   }
 
-  const [signedPhoto] = await addSignedPhotoUrls(saved ? [saved] : []);
+  const [signedPhoto] = await addSignedPhotoUrls(saved ? [saved] : [], req);
   return jsonResponse(200, {
     photo: safePhoto(signedPhoto || saved || {}, requestApiBase(req)),
   });
@@ -1258,7 +1276,7 @@ async function handleUpdateEntry(req: Request, kind: string, id: string) {
 
     if (error) throw new ApiError(500, error.message);
     if (current.entryKind === "photos") {
-      const signed = await addSignedPhotoUrls([data as Record<string, unknown>]);
+      const signed = await addSignedPhotoUrls([data as Record<string, unknown>], req);
       return jsonResponse(200, { entry: signed[0] });
     }
     return jsonResponse(200, { entry: data });
@@ -1612,7 +1630,7 @@ async function passportBundle(
   const photoRows = ((photosResult.data || []) as Record<string, unknown>[]).filter((photo) =>
     cleanString(photo.linked_type) === "golfer" || postIds.includes(cleanString(photo.post_id))
   );
-  const signedPhotoRows = await addSignedPhotoUrls(photoRows);
+  const signedPhotoRows = await addSignedPhotoUrls(photoRows, req);
   const courseMap = new Map<string, ReturnType<typeof safeCourse>>();
   for (const post of postRows) {
     const safe = post.courses && typeof post.courses === "object"
