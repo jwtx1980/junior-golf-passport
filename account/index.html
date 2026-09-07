@@ -14,23 +14,38 @@
       <nav aria-label="Primary"><a href="/">Home</a></nav>
     </header>
     <main class="account-shell">
-      <section class="account-intro">
-        <p class="eyebrow">Your account</p>
-        <h1>Sign in, then manage memories right on the passport.</h1>
-        <p>Account settings and private share links live here. Posts, photos, and stamps are edited on the golfer page.</p>
+      <section class="account-intro" id="account-intro">
+        <p class="eyebrow">Welcome back to the journey</p>
+        <h1>Your golfer's story is ready when you are.</h1>
+        <p>Open the passport to add a round, save photos, celebrate a first, or simply look back together.</p>
+        <div class="account-intro-points" aria-label="Account benefits">
+          <span><strong>Private by default</strong>New passports begin as family-only spaces.</span>
+          <span><strong>Continue anywhere</strong>Pick up on your phone after the round.</span>
+          <span><strong>You choose who sees it</strong>Share only when the story is ready.</span>
+        </div>
       </section>
 
-      <form class="account-card" id="account-auth">
-        <h2>Sign in or create an account</h2>
-        <label><span>Email</span><input id="account-email" type="email" autocomplete="email" required></label>
-        <label><span>Password</span><input id="account-password" type="password" autocomplete="current-password"></label>
-        <label><span>Display name</span><input id="account-name" type="text" autocomplete="name"></label>
-        <div class="button-row">
-          <button class="button primary" id="account-sign-in" type="button">Sign In</button>
-          <button class="button secondary" id="account-sign-up" type="button">Create Account</button>
-          <button class="button secondary" id="account-magic" type="button">Email Magic Link</button>
+      <form class="account-card account-auth-card" id="account-auth" novalidate>
+        <p class="eyebrow" id="account-auth-eyebrow">Your account</p>
+        <h2 id="account-auth-heading">Open your passport</h2>
+        <p class="account-auth-copy" id="account-auth-copy">Sign in to continue where your last round left off.</p>
+        <label><span>Email</span><input id="account-email" type="email" autocomplete="email" inputmode="email" required></label>
+        <label><span>Password</span><input id="account-password" type="password" autocomplete="current-password" minlength="12" required></label>
+        <div class="account-create-fields" id="account-create-fields" hidden>
+          <label><span>Your name</span><input id="account-name" type="text" autocomplete="name" maxlength="80"></label>
+          <label class="account-consent-row">
+            <input id="account-guardian" type="checkbox">
+            <span>I am a parent, guardian, or adult account owner and agree to the <a href="/terms/" target="_blank" rel="noopener">Terms</a> and <a href="/privacy/" target="_blank" rel="noopener">Privacy Policy</a>.</span>
+          </label>
         </div>
-        <p id="account-auth-status" role="status" aria-live="polite"></p>
+        <button class="button primary account-auth-primary" id="account-sign-in" type="button">Sign In</button>
+        <button class="button primary account-auth-primary" id="account-sign-up" type="button" hidden>Create Private Account</button>
+        <button class="account-text-button" id="account-magic" type="button">Email me a sign-in link instead</button>
+        <div class="account-mode-switch">
+          <span id="account-mode-prompt">New to Junior Golf Passport?</span>
+          <button class="account-text-button" id="account-mode-toggle" type="button">Create an account</button>
+        </div>
+        <p class="account-auth-status" id="account-auth-status" role="status" aria-live="polite"></p>
       </form>
 
       <section class="account-card" id="account-app" hidden>

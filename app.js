@@ -29,8 +29,10 @@
     pendingQuickPostId: "",
     pendingQuickUploadedCount: 0,
     pendingQuickAchievementsSaved: false,
+    ownerShareUrl: "",
     quickSaveInFlight: false,
     quickAiInFlight: false,
+    photoEditSaving: false,
     passportLoadInFlight: false
   };
   var quick = {
@@ -172,6 +174,16 @@
 
   function setPhotoEditStatus(message) {
     setText(quick.photoEditStatus, message);
+  }
+
+  function setPhotoEditBusy(busy) {
+    profileState.photoEditSaving = Boolean(busy);
+    if (quick.photoEditSave) {
+      quick.photoEditSave.disabled = Boolean(busy);
+      quick.photoEditSave.setAttribute("aria-busy", busy ? "true" : "false");
+      quick.photoEditSave.textContent = busy ? "Saving Photo..." : "Save Photo";
+    }
+    if (quick.photoEditDelete) quick.photoEditDelete.disabled = Boolean(busy);
   }
 
   function fetchWithTimeout(url, options, timeoutMs) {
@@ -405,7 +417,7 @@
 
   function saveProfilePhotoCache(signedUrl) {
     try {
-      if (!signedUrl) return;
+      if (!signedUrl || String(signedUrl).indexOf("blob:") === 0) return;
       localStorage.setItem(profilePhotoCacheKey(), JSON.stringify({ url: signedUrl, ts: Date.now() }));
     } catch (e) {}
   }
@@ -685,24 +697,27 @@
     var heroHtml;
     var addPhotoAttr = canEdit && editableKind(entry.kind)
       ? ' data-add-photo="' + escapeHtml(entry.kind + ":" + record.id) + '"' : "";
+    var heroFallback = '<div class="post-hero-placeholder">' +
+      '<span class="hero-state-code">' + escapeHtml(sc || "⛳") + '</span>' +
+      '<span class="hero-course-name">' + escapeHtml(courseName) + '</span>' +
+      '</div>';
     if (heroPhoto && heroPhoto.signed_url) {
       heroHtml = '<div class="post-hero">' +
+        heroFallback +
         '<img src="' + escapeHtml(heroPhoto.signed_url) + '" alt="' + escapeHtml(heroPhoto.caption || courseName) + '">' +
         (canEdit ? '<button class="post-hero-btn" type="button" data-edit-photo="' + escapeHtml(heroPhoto.id) + '">Edit Photo</button>' : '') +
         stampLayerHtml(entry, canEdit) +
         '</div>';
     } else if (course.photo_url) {
       heroHtml = '<div class="post-hero">' +
+        heroFallback +
         '<img src="' + escapeHtml(course.photo_url) + '" alt="' + escapeHtml(courseName) + '">' +
         (addPhotoAttr ? '<button class="post-hero-btn post-hero-add"' + addPhotoAttr + ' type="button">+ Add Your Photo</button>' : '') +
         stampLayerHtml(entry, canEdit) +
         '</div>';
     } else {
       heroHtml = '<div class="post-hero">' +
-        '<div class="post-hero-placeholder">' +
-        '<span class="hero-state-code">' + escapeHtml(sc || "⛳") + '</span>' +
-        '<span class="hero-course-name">' + escapeHtml(courseName) + '</span>' +
-        '</div>' +
+        heroFallback +
         (addPhotoAttr ? '<button class="post-hero-btn post-hero-add"' + addPhotoAttr + ' type="button">+ Add Photo</button>' : '') +
         stampLayerHtml(entry, canEdit) +
         '</div>';
@@ -1046,6 +1061,7 @@
     var name = document.querySelector(".profile-summary h1");
     var eyebrow = document.querySelector(".profile-summary .eyebrow");
     var meta = document.querySelector(".profile-meta");
+    var location = document.querySelector(".profile-location");
     var bio = document.querySelector(".profile-summary .profile-bio");
     var photo = document.querySelector(".profile-photo");
     var profilePhoto = profilePhotoFromData(profileState.publicPassport);
@@ -1053,6 +1069,10 @@
     if (name && golfer.display_name) name.textContent = golfer.display_name;
     if (eyebrow && golfer.display_name) eyebrow.textContent = golfer.display_name + "'s Junior Golf Passport";
     if (meta && golfer.headline) meta.textContent = golfer.headline;
+    if (location) {
+      location.textContent = golfer.home_state || "";
+      location.hidden = !golfer.home_state;
+    }
     if (bio && golfer.bio) bio.textContent = golfer.bio;
     setProfilePhotoElement(photo, golfer, profilePhoto);
     setProfilePhotoElement(profileUi.photoModalImage, golfer, profilePhoto);
@@ -1108,7 +1128,7 @@
       "<div><strong>" + courses.filter(function (course) {
         return Number.isFinite(Number(course.latitude)) && Number.isFinite(Number(course.longitude));
       }).length + "</strong><span>Mapped pins</span></div>",
-      "<div><strong>" + (memories.length + photos.length) + "</strong><span>Saved memories</span></div>"
+      "<div><strong>" + memories.length + "</strong><span>Saved memories</span></div>"
     ].join("");
   }
 
@@ -1145,9 +1165,7 @@
         }).join(", ")) + "</p>",
         "</article>"
       ].join("");
-    }).join("") + (currentPassportSlug() === "kara"
-      ? '<a class="button primary" href="/Kara/map/">Open Full Interactive Map</a>'
-      : "");
+    }).join("");
   }
 
   function currentPassportSlug() {
@@ -1193,11 +1211,84 @@
     setHidden(profileUi.accountLink, !canEdit);
     setHidden(profileUi.signOut, !canEdit);
     setHidden(profileUi.ownerForm, !canEdit);
+    if (shareButton && canEdit && profileState.editableGolfer) {
+      shareButton.textContent = profileState.editableGolfer.passport_mode === "public"
+        ? "Share Page"
+        : "Create Share Link";
+    }
     if (profileUi.photoButton) {
       profileUi.photoButton.classList.toggle("is-editable", canEdit);
       profileUi.photoButton.setAttribute("title", canEdit ? "Open profile controls" : "View golfer profile");
     }
     renderCourseNavigation();
+  }
+
+  function canonicalPassportUrl(golfer) {
+    var slug = String(golfer && golfer.slug || currentPassportSlug() || "").trim();
+    if (!slug) return window.location.origin + window.location.pathname;
+    return slug.toLowerCase() === "kara"
+      ? window.location.origin + "/Kara/"
+      : window.location.origin + "/passport/?golfer=" + encodeURIComponent(slug);
+  }
+
+  function showShareFallback(url) {
+    if (!shareStatus) return;
+    shareStatus.textContent = "Share link ready: " + url;
+  }
+
+  async function shareCurrentPassport() {
+    var golfer = profileState.publicPassport && profileState.publicPassport.golfer
+      ? profileState.publicPassport.golfer
+      : profileState.editableGolfer;
+    if (!golfer) throw new Error("Wait for the passport to finish loading, then try again.");
+
+    var canEdit = canEditCurrentGolfer();
+    var isPublic = golfer.passport_mode === "public";
+    if (!isPublic && !canEdit) {
+      throw new Error("Only the passport owner can create a new private share link.");
+    }
+
+    var url = isPublic ? canonicalPassportUrl(golfer) : profileState.ownerShareUrl;
+    if (!url) {
+      var expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      var payload = await api("/passports/" + encodeURIComponent(golfer.id) + "/share-tokens", {
+        method: "POST",
+        body: {
+          label: "Passport share link",
+          expires_on: expires.toISOString().slice(0, 10)
+        }
+      });
+      url = payload && payload.share ? payload.share.url : "";
+      if (!url) throw new Error("The share link could not be created. Please try again.");
+      profileState.ownerShareUrl = url;
+    }
+
+    if (navigator.share && isPublic) {
+      try {
+        await navigator.share({
+          title: document.title || "Junior Golf Passport",
+          text: "View this Junior Golf Passport.",
+          url: url
+        });
+        setText(shareStatus, "Share sheet opened.");
+        return;
+      } catch (error) {
+        if (error && error.name === "AbortError") return;
+      }
+    }
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(url);
+        setText(
+          shareStatus,
+          isPublic ? "Passport link copied." : "Private 30-day share link copied."
+        );
+        return;
+      } catch (error) {}
+    }
+
+    showShareFallback(url);
   }
 
   async function loadProfileAuth() {
@@ -2005,7 +2096,6 @@
         verification_status: candidate ? "verified" : "manual",
         verification_source: candidate ? "google_places" : "manual_admin",
         source_place_id: candidate ? candidate.source_place_id : "",
-        photo_name: candidate ? (candidate.photo_name || "") : ""
       }
     });
     return payload.course.id;
@@ -2225,6 +2315,10 @@
   }
 
   async function uploadProfilePhoto() {
+    if (profileState.profilePhotoSaving) {
+      setText(shareStatus, "The selected profile photo is still saving...");
+      return;
+    }
     if (!canEditCurrentGolfer()) {
       openProfilePhotoModal();
       return;
@@ -2240,6 +2334,7 @@
     setProfilePhotoElement(profileUi.photoModalImage, golfer, previewPhoto);
     setText(shareStatus, "Profile photo selected. Saving...");
     profileState.profilePhotoSaving = true;
+    if (profileUi.changePhoto) profileUi.changePhoto.disabled = true;
     try {
       var uploadFile = await cappedImageFile(file);
       var path = [
@@ -2255,27 +2350,49 @@
           upsert: false
         });
       if (upload.error) throw upload.error;
-      await api("/photos", {
-        method: "POST",
+      var result = await api("/golfers/" + profileState.editableGolfer.id + "/profile-photo", {
+        method: "PUT",
         body: {
-          golfer_id: profileState.editableGolfer.id,
           storage_path: path,
           caption: PROFILE_PHOTO_CAPTION,
-          linked_type: "golfer",
-          visibility: "public",
-          is_approved: true
+          width: uploadFile.jgpWidth,
+          height: uploadFile.jgpHeight
         }
       });
-      var refreshed = await publicApi("/golfers/" + currentPassportSlug() + "/public");
-      var savedPhoto = profilePhotoFromData(refreshed);
-      if (!savedPhoto || !savedPhoto.signed_url) {
-        throw new Error("The upload finished, but the public passport did not return a saved profile photo yet.");
+      var savedPhoto = result && result.photo ? result.photo : null;
+      if (!savedPhoto || !savedPhoto.id) {
+        throw new Error("The upload finished, but the saved profile photo was not returned.");
       }
-      profileState.publicPassport = refreshed;
-      renderGolferProfile(refreshed.golfer || golfer);
-      renderPhotos(refreshed.photos || [], refreshed.golfer || golfer);
+      var storedPreviewUrl = "";
+      if (savedPhoto.image_url) {
+        try {
+          var imageResponse = await fetchWithTimeout(
+            savedPhoto.image_url,
+            { headers: authHeaders() },
+            PHOTO_LOAD_TIMEOUT_MS
+          );
+          if (imageResponse.ok) {
+            storedPreviewUrl = URL.createObjectURL(await imageResponse.blob());
+          }
+        } catch (previewError) {
+          storedPreviewUrl = "";
+        }
+      }
+      var normalizedPhoto = Object.assign({}, savedPhoto, {
+        caption: PROFILE_PHOTO_CAPTION,
+        linked_type: "golfer",
+        signed_url: storedPreviewUrl || previewUrl
+      });
+      if (!profileState.publicPassport) profileState.publicPassport = { golfer: golfer, photos: [] };
+      profileState.publicPassport.photos = [normalizedPhoto].concat(
+        (profileState.publicPassport.photos || []).filter(function (photo) {
+          return !isProfilePhoto(photo);
+        })
+      );
+      renderGolferProfile(golfer);
+      renderPhotos(profileState.publicPassport.photos || [], golfer);
       setText(shareStatus, "Profile photo updated.");
-      URL.revokeObjectURL(previewUrl);
+      if (storedPreviewUrl) URL.revokeObjectURL(previewUrl);
     } catch (error) {
       setProfilePhotoElement(profileUi.photoButton, golfer, previousPhoto);
       setProfilePhotoElement(profileUi.photoModalImage, golfer, previousPhoto);
@@ -2283,6 +2400,7 @@
       throw new Error("Profile photo did not save: " + error.message);
     } finally {
       profileState.profilePhotoSaving = false;
+      if (profileUi.changePhoto) profileUi.changePhoto.disabled = false;
       if (profileUi.photoInput) profileUi.photoInput.value = "";
     }
   }
@@ -2572,15 +2690,23 @@
     if (quick.photoEditCancel) quick.photoEditCancel.addEventListener("click", closeQuickAdd);
     if (quick.photoEditDelete) {
       quick.photoEditDelete.addEventListener("click", function () {
+        if (profileState.photoEditSaving) return;
+        setPhotoEditBusy(true);
         deleteEditedPhoto().catch(function (error) {
           setPhotoEditStatus(error.message);
+        }).finally(function () {
+          setPhotoEditBusy(false);
         });
       });
     }
     if (quick.photoEditSave) {
       quick.photoEditSave.addEventListener("click", function () {
+        if (profileState.photoEditSaving) return;
+        setPhotoEditBusy(true);
         savePhotoEdit().catch(function (error) {
           setPhotoEditStatus(error.message);
+        }).finally(function () {
+          setPhotoEditBusy(false);
         });
       });
     }
@@ -2636,6 +2762,9 @@
     Array.from(document.querySelectorAll("[data-passport-content]")).forEach(function (section) {
       section.hidden = false;
     });
+    Array.from(document.querySelectorAll("[data-passport-nav]")).forEach(function (link) {
+      link.hidden = false;
+    });
     var golfer = data.golfer || {};
     var postRows = Array.isArray(data.posts) ? data.posts.map(function (post) {
       return Object.assign({}, post, {
@@ -2669,6 +2798,9 @@
       }, window.location.origin);
     }
     profileState.publicPassport = normalized;
+    if (shareButton) {
+      shareButton.hidden = golfer.passport_mode !== "public" && !canEditCurrentGolfer();
+    }
     var filterParams = new URLSearchParams(window.location.search);
     if (!profileState.selectedState) profileState.selectedState = normalizeStateCode(filterParams.get("state") || "");
     if (!profileState.selectedCourseKey) profileState.selectedCourseKey = filterParams.get("course") || "";
@@ -2759,6 +2891,10 @@
       else main.prepend(panel);
     }
     if (!options.preserveContent) {
+      Array.from(document.querySelectorAll("[data-passport-nav]")).forEach(function (link) {
+        link.hidden = true;
+      });
+      if (shareButton) shareButton.hidden = true;
       Array.from(main.children).forEach(function (node) {
         if (node === panel || node.classList.contains("profile-hero")) return;
         if (!node.hasAttribute("data-passport-error-hidden")) {
@@ -2889,29 +3025,22 @@
 
   if (shareButton) {
     shareButton.addEventListener("click", function () {
-      var url = window.location.href;
-
-      if (navigator.share) {
-        navigator.share({
-          title: document.title || "Junior Golf Passport",
-          text: "View this Junior Golf Passport.",
-          url: url
-        }).catch(function () {});
-        return;
-      }
-
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(url).then(function () {
-          if (shareStatus) {
-            shareStatus.textContent = "Profile link copied.";
-          }
-        });
-        return;
-      }
-
-      if (shareStatus) {
-        shareStatus.textContent = url;
-      }
+      if (shareButton.disabled) return;
+      var originalText = shareButton.textContent;
+      shareButton.disabled = true;
+      shareButton.setAttribute("aria-busy", "true");
+      shareButton.textContent = profileState.editableGolfer &&
+          profileState.editableGolfer.passport_mode !== "public"
+        ? "Creating link..."
+        : "Opening share...";
+      setText(shareStatus, "Preparing a safe link...");
+      shareCurrentPassport().catch(function (error) {
+        setText(shareStatus, error.message);
+      }).finally(function () {
+        shareButton.disabled = false;
+        shareButton.setAttribute("aria-busy", "false");
+        shareButton.textContent = originalText;
+      });
     });
   }
 
@@ -2986,6 +3115,19 @@
       openAddEntryPhoto(addPhotoBtn.getAttribute("data-add-photo"));
     }
   });
+
+  document.addEventListener("error", function (event) {
+    var failedImage = event.target;
+    if (!failedImage || !failedImage.matches) return;
+    if (failedImage.matches(".post-hero > img")) {
+      failedImage.hidden = true;
+      return;
+    }
+    if (failedImage.matches(".post-photo-strip img")) {
+      var figure = failedImage.closest("figure");
+      if (figure) figure.hidden = true;
+    }
+  }, true);
 
   function postStampModels(postId) {
     var saved = profileState.publicPassport && Array.isArray(profileState.publicPassport.stamps)

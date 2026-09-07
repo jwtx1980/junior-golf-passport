@@ -19,10 +19,10 @@
         <span>Junior Golf Passport</span>
       </a>
       <nav aria-label="Primary">
-        <a href="#map">Map</a>
-        <a href="#courses">Courses</a>
-        <a href="#posts">Memories</a>
-        <a href="#goals">Goals</a>
+        <a href="#posts" data-passport-nav hidden>Memories</a>
+        <a href="#map" data-passport-nav hidden>Map</a>
+        <a href="#courses" data-passport-nav hidden>Courses</a>
+        <a href="#goals" data-passport-nav hidden>Goals</a>
       </nav>
     </header>
 
@@ -40,7 +40,7 @@
               milestones, tournament results, photos, and goals.
             </p>
             <div class="profile-actions">
-              <button class="button primary" id="share-button" type="button">Share Page</button>
+              <button class="button primary" id="share-button" type="button" hidden>Share Page</button>
               <a class="button secondary" id="profile-sign-in-link" href="/account/">Sign In to Edit</a>
               <button class="button primary profile-edit-action" id="quick-add-open" type="button" hidden>+ Quick Add</button>
               <button class="button secondary profile-edit-action" id="profile-edit-open" type="button" hidden>Edit Profile</button>
@@ -55,6 +55,16 @@
           <div><strong>0</strong><span>States stamped</span></div>
           <div><strong>0</strong><span>Mapped pins</span></div>
           <div><strong>0</strong><span>Saved memories</span></div>
+        </div>
+      </section>
+
+      <section class="profile-section scrapbook-feed-section" id="posts" data-passport-content hidden>
+        <div class="section-heading compact-heading">
+          <p class="eyebrow">Golf scrapbook</p>
+          <h2>Latest memories</h2>
+        </div>
+        <div class="scrapbook-feed" id="scrapbook-feed">
+          <p class="empty-state">Loading memories...</p>
         </div>
       </section>
 
@@ -76,16 +86,6 @@
               <p>Approved public course entries will appear here.</p>
             </article>
           </aside>
-        </div>
-      </section>
-
-      <section class="profile-section scrapbook-feed-section" id="posts" data-passport-content hidden>
-        <div class="section-heading compact-heading">
-          <p class="eyebrow">Golf scrapbook</p>
-          <h2>Latest memories</h2>
-        </div>
-        <div class="scrapbook-feed" id="scrapbook-feed">
-          <p class="empty-state">Loading memories...</p>
         </div>
       </section>
 

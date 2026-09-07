@@ -62,6 +62,7 @@ let owner;
 let outsider;
 let golferId;
 let photoStoragePath;
+const profilePhotoStoragePaths = [];
 
 try {
 owner = await createTestUser(ownerEmail);
@@ -84,9 +85,14 @@ const membership = await admin.from("golfer_members").insert({
 assert.ifError(membership.error);
 
 const passwordGate = await admin.from("profiles")
-  .update({ must_change_password: true })
+  .update({ must_change_password: true, role: "admin" })
   .eq("id", owner.id);
 assert.ifError(passwordGate.error);
+const gatedMe = await request("/me", { token: owner.token });
+assert.equal(gatedMe.status, 200);
+assert.equal(gatedMe.body.profile.must_change_password, true);
+assert.deepEqual(gatedMe.body.golfers, []);
+assert.equal((await request("/dashboard/golfers", { token: owner.token })).status, 403);
 assert.equal((await request(`/dashboard/golfers/${golferInsert.data.id}/entries`, {
   token: owner.token
 })).status, 403);
@@ -128,6 +134,8 @@ const readySignIn = await readyClient.auth.signInWithPassword({
 assert.ifError(readySignIn.error);
 owner.client = readyClient;
 owner.token = readySignIn.data.session.access_token;
+const restoreOwnerRole = await admin.from("profiles").update({ role: "owner" }).eq("id", owner.id);
+assert.ifError(restoreOwnerRole.error);
 
 const postBody = {
   golfer_id: golferInsert.data.id,
@@ -208,6 +216,61 @@ assert.equal(protectedImage.status, 200);
 assert.equal(protectedImage.headers.get("access-control-allow-origin"), "*");
 assert.equal(protectedImage.headers.get("content-type"), "image/png");
 
+const profileImageBytes = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  "base64"
+);
+const firstProfilePath = `${golferInsert.data.id}/profile/first-${suffix}.png`;
+profilePhotoStoragePaths.push(firstProfilePath);
+const firstProfileUpload = await owner.client.storage.from("passport-photos").upload(
+  firstProfilePath,
+  profileImageBytes,
+  { contentType: "image/png", upsert: false }
+);
+assert.ifError(firstProfileUpload.error);
+const firstProfile = await request(`/golfers/${golferInsert.data.id}/profile-photo`, {
+  token: owner.token,
+  method: "PUT",
+  body: { storage_path: firstProfilePath, caption: "Profile photo", width: 1, height: 1 }
+});
+assert.equal(firstProfile.status, 200);
+assert.equal(firstProfile.body.photo.linked_type, "golfer");
+assert.equal((await fetch(firstProfile.body.photo.image_url)).status, 404);
+assert.equal((await fetch(firstProfile.body.photo.image_url, {
+  headers: { Authorization: `Bearer ${owner.token}` }
+})).status, 200);
+
+const secondProfilePath = `${golferInsert.data.id}/profile/second-${suffix}.png`;
+profilePhotoStoragePaths.push(secondProfilePath);
+const secondProfileUpload = await owner.client.storage.from("passport-photos").upload(
+  secondProfilePath,
+  profileImageBytes,
+  { contentType: "image/png", upsert: false }
+);
+assert.ifError(secondProfileUpload.error);
+const secondProfile = await request(`/golfers/${golferInsert.data.id}/profile-photo`, {
+  token: owner.token,
+  method: "PUT",
+  body: { storage_path: secondProfilePath, caption: "Profile photo", width: 1, height: 1 }
+});
+assert.equal(secondProfile.status, 200);
+assert.equal(secondProfile.body.photo.id, firstProfile.body.photo.id);
+const storedProfiles = await admin.from("photos")
+  .select("id,storage_path,linked_type,linked_id,post_id")
+  .eq("golfer_id", golferInsert.data.id)
+  .eq("linked_type", "golfer");
+assert.ifError(storedProfiles.error);
+assert.equal(storedProfiles.data.length, 1);
+assert.deepEqual(storedProfiles.data[0], {
+  id: firstProfile.body.photo.id,
+  storage_path: secondProfilePath,
+  linked_type: "golfer",
+  linked_id: null,
+  post_id: null
+});
+const removedProfileObject = await admin.storage.from("passport-photos").download(firstProfilePath);
+assert(removedProfileObject.error, "The replaced profile image object must be removed");
+
 assert.equal((await request(`/passports/${golferInsert.data.slug}`)).status, 404);
 const ownerDrafts = await request(`/passports/${golferInsert.data.slug}`, { token: owner.token });
 assert.equal(ownerDrafts.status, 200);
@@ -250,6 +313,21 @@ assert.equal((await request(`/posts/${postId}/publish`, {
   method: "POST"
 })).status, 200);
 
+const publicModeForMediaCheck = await admin.from("golfers")
+  .update({ passport_mode: "public", visibility: "public" })
+  .eq("id", golferInsert.data.id);
+assert.ifError(publicModeForMediaCheck.error);
+const hiddenPhotoAnonymous = await fetch(photo.body.photo.image_url);
+assert.equal(hiddenPhotoAnonymous.status, 404);
+const hiddenPhotoOwner = await fetch(photo.body.photo.image_url, {
+  headers: { Authorization: `Bearer ${owner.token}` }
+});
+assert.equal(hiddenPhotoOwner.status, 200);
+const linkOnlyModeForShareCheck = await admin.from("golfers")
+  .update({ passport_mode: "link_only", visibility: "unlisted" })
+  .eq("id", golferInsert.data.id);
+assert.ifError(linkOnlyModeForShareCheck.error);
+
 const linkedRound = await admin.from("rounds").select("id").eq("post_id", postId).single();
 assert.ifError(linkedRound.error);
 const hiddenRound = await admin.from("rounds")
@@ -279,6 +357,18 @@ const hiddenStamp = await admin.from("memory_stamps").insert({
   is_visible: false
 });
 assert.ifError(hiddenStamp.error);
+const privateGoal = await request("/goals", {
+  token: owner.token,
+  method: "POST",
+  body: {
+    golfer_id: golferInsert.data.id,
+    title: "Private practice goal",
+    description: "Visible to the owner while it is still private.",
+    visibility: "private",
+    is_approved: false
+  }
+});
+assert.equal(privateGoal.status, 201);
 
 const ownerWithPrivateDetails = await request(`/passports/${golferInsert.data.slug}`, {
   token: owner.token
@@ -287,6 +377,8 @@ assert.equal(ownerWithPrivateDetails.status, 200);
 assert.equal(ownerWithPrivateDetails.body.posts[0].achievements.length, 1);
 assert.equal(ownerWithPrivateDetails.body.posts[0].tournament.event_name, "Private tournament");
 assert.equal(ownerWithPrivateDetails.body.stamps.length, 2);
+assert.equal(ownerWithPrivateDetails.body.goals.length, 1);
+assert.equal(ownerWithPrivateDetails.body.goals[0].title, "Private practice goal");
 
 const share = await request(`/passports/${golferInsert.data.id}/share-tokens`, {
   token: owner.token,
@@ -296,12 +388,17 @@ const share = await request(`/passports/${golferInsert.data.id}/share-tokens`, {
 assert.equal(share.status, 201);
 const shared = await request(`/passports/share/${share.body.share.token}`);
 assert.equal(shared.status, 200);
+const hiddenPhotoViaShare = await fetch(
+  `${photo.body.photo.image_url}?share=${encodeURIComponent(share.body.share.token)}`
+);
+assert.equal(hiddenPhotoViaShare.status, 404);
 assert.equal(shared.body.posts.length, 1);
 assert.equal("private_note" in shared.body.posts[0], false);
 assert.equal(shared.body.posts[0].round, null);
 assert.equal(shared.body.posts[0].tournament, null);
 assert.deepEqual(shared.body.posts[0].achievements, []);
 assert.deepEqual(shared.body.achievements, []);
+assert.deepEqual(shared.body.goals, []);
 assert.equal(shared.body.stamps.length, 1);
 assert.equal(shared.body.stamps[0].label, "First birdie");
 
@@ -344,6 +441,9 @@ console.log("API integration contract passed.");
 } finally {
   if (photoStoragePath) {
     await admin.storage.from("passport-photos").remove([photoStoragePath]);
+  }
+  if (profilePhotoStoragePaths.length) {
+    await admin.storage.from("passport-photos").remove(profilePhotoStoragePaths);
   }
   if (golferId) await admin.from("golfers").delete().eq("id", golferId);
   if (owner?.id) await admin.auth.admin.deleteUser(owner.id);

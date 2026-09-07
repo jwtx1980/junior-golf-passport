@@ -174,6 +174,30 @@ async function mockApi(page, options = {}) {
       if (options.onPhotoMutation) options.onPhotoMutation("create", body);
       return route.fulfill({ status: 201, json: { photo: { id: "new-photo" } } });
     }
+    if (/^\/golfers\/[^/]+\/profile-photo$/.test(path) && route.request().method() === "PUT") {
+      const body = JSON.parse(route.request().postData() || "{}");
+      if (options.onProfilePhotoReplace) options.onProfilePhotoReplace(body);
+      return route.fulfill({
+        json: {
+          photo: {
+            id: "new-profile-photo",
+            linked_type: "golfer",
+            caption: "Profile photo",
+            image_url: `${apiOrigin}/media/photos/new-profile-photo`,
+            width: body.width,
+            height: body.height
+          }
+        }
+      });
+    }
+    if (/^\/passports\/[^/]+\/share-tokens$/.test(path) && route.request().method() === "POST") {
+      const body = JSON.parse(route.request().postData() || "{}");
+      if (options.onShareCreate) options.onShareCreate(body);
+      return route.fulfill({
+        status: 201,
+        json: { share: { url: "https://juniorgolfpassport.com/passport/?share=generated-private-token" } }
+      });
+    }
     if (/^\/posts\/[^/]+\/unpublish$/.test(path) && route.request().method() === "POST") {
       return route.fulfill({ json: { post: { publication_status: "draft" } } });
     }
@@ -221,6 +245,12 @@ test("anonymous direct visit cannot discover a link-only passport", async ({ pag
   await mockApi(page);
   await page.goto("/Kara/");
   await expect(page.getByText("Passport unavailable")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("Kara Walker");
+  await expect(page.locator("[data-passport-nav]")).toHaveCount(4);
+  for (const link of await page.locator("[data-passport-nav]").all()) {
+    await expect(link).toBeHidden();
+  }
+  await expect(page.locator("#share-button")).toBeHidden();
   await expect(page.locator("#edit-mode-bar")).toBeHidden();
   await expect(page.locator("#quick-add-open")).toBeHidden();
   await expect(page.locator("#profile-owner-form")).toBeHidden();
@@ -283,6 +313,58 @@ test("member sees owner controls and complete editor; profile photo opens contro
   await expect(page.locator("#quick-review-event")).toBeAttached();
 });
 
+test("profile photo replacement stays in the authenticated owner flow", async ({ page }) => {
+  await installSession(page);
+  let replacementBody = null;
+  await mockApi(page, {
+    owner: true,
+    onProfilePhotoReplace: (body) => { replacementBody = body; }
+  });
+  await page.route("https://znstslovujtpmydnrcxf.supabase.co/storage/v1/object/**", (route) =>
+    route.fulfill({ status: 200, json: { Key: "test/profile.jpg" } })
+  );
+  await page.goto("/Kara/");
+  await page.locator("#profile-photo-input").setInputFiles({
+    name: "profile.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+      "base64"
+    )
+  });
+  await expect.poll(() => replacementBody).not.toBeNull();
+  expect(replacementBody.storage_path).toMatch(new RegExp(`^${golfer.id}/profile/`));
+  expect(replacementBody).toMatchObject({ caption: "Profile photo", width: 1, height: 1 });
+  await expect(page.locator("#share-status")).toHaveText("Profile photo updated.");
+  await expect(page.locator("#profile-photo-button")).toHaveClass(/has-image/);
+});
+
+test("a link-only owner creates one expiring share link and reuses it", async ({ page }) => {
+  await installSession(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (value) => { window.__copiedPassportUrl = value; } }
+    });
+  });
+  const shareRequests = [];
+  await mockApi(page, {
+    owner: true,
+    onShareCreate: (body) => shareRequests.push(body)
+  });
+  await page.goto("/Kara/");
+  const share = page.locator("#share-button");
+  await expect(share).toHaveText("Create Share Link");
+  await share.click();
+  await expect(page.locator("#share-status")).toHaveText("Private 30-day share link copied.");
+  await expect.poll(() => page.evaluate(() => window.__copiedPassportUrl)).toContain("generated-private-token");
+  expect(shareRequests).toHaveLength(1);
+  expect(shareRequests[0].label).toBe("Passport share link");
+  expect(shareRequests[0].expires_on).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await share.click();
+  await expect.poll(() => shareRequests.length).toBe(1);
+});
+
 test("authenticated photo downloads include the Supabase API key", async ({ page }) => {
   await installSession(page);
   let mediaHeaders = null;
@@ -326,6 +408,8 @@ test("a failed owner photo download cannot hide the passport or disable section 
   await expect(page.locator("#resume")).toBeVisible();
   await expect(page.locator("#course-history")).toBeVisible();
   await expect(page.locator(".scrapbook-feed")).toContainText("A shared golf memory.");
+  await expect(page.locator(".post-hero-placeholder").first()).toBeVisible();
+  await expect(page.locator(".post-hero > img").first()).toBeHidden();
   await expect(page.locator("#share-status")).toContainText("Passport loaded");
 
   const resumeLink = page.locator('nav[aria-label="Primary"] a[href="#resume"]');
@@ -572,6 +656,21 @@ test("account password changes use the authenticated API route", async ({ page }
   await page.locator("#settings-password").fill("A-secure-new-password");
   await page.locator("#settings-save").click();
   await expect.poll(() => passwordBody).toEqual({ password: "A-secure-new-password" });
+});
+
+test("account entry has one clear sign-in mode and a deliberate create mode", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/account/");
+  await expect(page.locator("#account-sign-in")).toBeVisible();
+  await expect(page.locator("#account-sign-up")).toBeHidden();
+  await expect(page.locator("#account-create-fields")).toBeHidden();
+  await expect(page.locator("#account-magic")).toBeVisible();
+
+  await page.locator("#account-mode-toggle").click();
+  await expect(page.locator("#account-sign-in")).toBeHidden();
+  await expect(page.locator("#account-sign-up")).toBeVisible();
+  await expect(page.locator("#account-create-fields")).toBeVisible();
+  await expect(page.locator("#account-auth-heading")).toHaveText("Create a private passport account");
 });
 
 test("account sign-in rejects protocol-relative return URLs", async ({ page }) => {

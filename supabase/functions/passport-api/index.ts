@@ -36,7 +36,6 @@ type CourseLookupCandidate = {
   latitude: number | null;
   longitude: number | null;
   source_place_id: string | null;
-  photo_name: string | null;
   verification_status: "verified";
   verification_source: "google_places";
 };
@@ -377,11 +376,6 @@ function normalizePlaceCandidate(place: Record<string, unknown>): CourseLookupCa
     ? place.location as Record<string, unknown>
     : {};
   const state = addressComponent(place, "administrative_area_level_1");
-  const photos = Array.isArray(place.photos) ? place.photos as Array<Record<string, unknown>> : [];
-  const photo_name = photos.length > 0 && photos[0].name
-    ? cleanNullableString(photos[0].name)
-    : null;
-
   return {
     name: displayName || cleanString(place.formattedAddress),
     formatted_address: cleanNullableString(place.formattedAddress),
@@ -393,81 +387,9 @@ function normalizePlaceCandidate(place: Record<string, unknown>): CourseLookupCa
     latitude: cleanNumber(location.latitude),
     longitude: cleanNumber(location.longitude),
     source_place_id: cleanNullableString(place.id),
-    photo_name,
     verification_status: "verified",
     verification_source: "google_places",
   };
-}
-
-async function fetchAndStoreCoursePhoto(
-  courseId: string,
-  photoName: string,
-): Promise<string | null> {
-  const apiKey = optionalEnv("GOOGLE_PLACES_API_KEY") || optionalEnv("GOOGLE_MAPS_API_KEY");
-  if (!apiKey) return null;
-  try {
-    const response = await fetch(
-      `https://places.googleapis.com/v1/${photoName}/media?maxWidthPx=1200&key=${apiKey}`,
-    );
-    if (!response.ok) return null;
-    const contentType = response.headers.get("content-type") || "image/jpeg";
-    const buffer = await response.arrayBuffer();
-    const ext = contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
-    const storagePath = `${courseId}.${ext}`;
-    const { error: uploadError } = await adminClient()
-      .storage
-      .from("course-photos")
-      .upload(storagePath, buffer, { contentType, cacheControl: "604800", upsert: true });
-    if (uploadError) return null;
-    const { data: pub } = adminClient().storage.from("course-photos").getPublicUrl(storagePath);
-    const url = pub?.publicUrl || null;
-    if (url) {
-      await adminClient().from("courses").update({ photo_url: url }).eq("id", courseId);
-    }
-    return url;
-  } catch {
-    return null;
-  }
-}
-
-async function fetchCoursePhotoByPlaceId(
-  courseId: string,
-  placeId: string,
-): Promise<string | null> {
-  const apiKey = optionalEnv("GOOGLE_PLACES_API_KEY") || optionalEnv("GOOGLE_MAPS_API_KEY");
-  if (!apiKey) return null;
-  try {
-    const response = await fetch(
-      `https://places.googleapis.com/v1/places/${placeId}?fields=photos&key=${apiKey}`,
-    );
-    if (!response.ok) return null;
-    const data = await response.json().catch(() => ({}));
-    const photos = Array.isArray(data.photos) ? data.photos as Array<Record<string, unknown>> : [];
-    if (!photos.length || !photos[0].name) return null;
-    return fetchAndStoreCoursePhoto(courseId, String(photos[0].name));
-  } catch {
-    return null;
-  }
-}
-
-async function handleBackfillCoursePhotos(req: Request) {
-  const { user } = await requireReadyUser(req);
-  const profile = await requireProfile(user);
-  if (profile.role !== "admin") throw new ApiError(403, "Admin only");
-  const { data: courses, error } = await adminClient()
-    .from("courses")
-    .select("id, name, source_place_id")
-    .not("source_place_id", "is", null)
-    .is("photo_url", null);
-  if (error) throw new ApiError(500, error.message);
-  const results: Array<{ id: string; name: string; ok: boolean }> = [];
-  for (const course of courses || []) {
-    const url = await fetchCoursePhotoByPlaceId(course.id, course.source_place_id).catch(() =>
-      null
-    );
-    results.push({ id: course.id, name: course.name, ok: Boolean(url) });
-  }
-  return jsonResponse(200, { results });
 }
 
 function googlePlacesErrorMessage(message: string) {
@@ -507,7 +429,11 @@ async function addSignedPhotoUrls<T extends Record<string, unknown>>(
 async function handleMe(req: Request) {
   const user = await requireUser(req);
   const profile = await requireProfile(user);
-  return jsonResponse(200, { user, profile, golfers: await dashboardGolfers(user.id, profile) });
+  return jsonResponse(200, {
+    user,
+    profile,
+    golfers: profile.must_change_password ? [] : await dashboardGolfers(user.id, profile),
+  });
 }
 
 function validatedPassword(value: unknown) {
@@ -577,8 +503,7 @@ async function handlePublicGolfer(req: Request, slug: string) {
 }
 
 async function handleDashboardGolfers(req: Request) {
-  const user = await requireUser(req);
-  const profile = await requireProfile(user);
+  const { user, profile } = await requireReadyUser(req);
   return jsonResponse(200, { golfers: await dashboardGolfers(user.id, profile) });
 }
 
@@ -769,16 +694,6 @@ async function upsertCourse(body: Record<string, unknown>) {
 
   if (error) throw new ApiError(500, error.message);
 
-  // Fire-and-forget: fetch marketing photo from Google Places
-  const photoName = cleanNullableString(body.photo_name);
-  if (data && !data.photo_url) {
-    if (photoName) {
-      fetchAndStoreCoursePhoto(data.id, photoName).catch(() => {});
-    } else if (data.source_place_id) {
-      fetchCoursePhotoByPlaceId(data.id, data.source_place_id).catch(() => {});
-    }
-  }
-
   return data;
 }
 
@@ -819,7 +734,7 @@ async function handleLookupCourse(req: Request) {
       "content-type": "application/json",
       "x-goog-api-key": apiKey,
       "x-goog-fieldmask":
-        "places.id,places.displayName,places.formattedAddress,places.location,places.addressComponents,places.types,places.photos",
+        "places.id,places.displayName,places.formattedAddress,places.location,places.addressComponents,places.types",
     },
     body: JSON.stringify({
       textQuery: `${query} golf course`,
@@ -1063,6 +978,99 @@ async function handleCreatePhoto(req: Request) {
   if (error) throw new ApiError(500, error.message);
   return jsonResponse(201, {
     photo: safePhoto(data as Record<string, unknown>, requestApiBase(req)),
+  });
+}
+
+async function handleReplaceProfilePhoto(req: Request, golferIdValue: string) {
+  const { user } = await requireReadyUser(req);
+  const golferId = cleanString(golferIdValue);
+  if (!golferId) throw new ApiError(400, "golfer id is required");
+  await requireEditableGolfer(user.id, golferId);
+
+  const body = await readJson(req);
+  const storagePath = cleanString(body.storage_path);
+  if (!storagePath) throw new ApiError(400, "storage_path is required");
+  if (!storagePath.startsWith(`${golferId}/`)) {
+    throw new ApiError(400, "Photo storage path must belong to the selected golfer");
+  }
+
+  const client = adminClient();
+  const { data: existingRows, error: existingError } = await client
+    .from("photos")
+    .select("id,storage_path")
+    .eq("golfer_id", golferId)
+    .eq("linked_type", "golfer")
+    .order("created_at", { ascending: false })
+    .limit(1);
+  if (existingError) throw new ApiError(500, existingError.message);
+
+  const existing = existingRows?.[0] as Record<string, unknown> | undefined;
+  const previousPath = cleanString(existing?.storage_path);
+  const payload = {
+    golfer_id: golferId,
+    storage_path: storagePath,
+    caption: limitedNullableString(body.caption, 240, "Caption") || "Profile photo",
+    linked_type: "golfer",
+    linked_id: null,
+    post_id: null,
+    is_cover: false,
+    display_order: 0,
+    width: cleanNumber(body.width),
+    height: cleanNumber(body.height),
+    visibility: "public",
+    is_approved: true,
+    uploaded_by: user.id,
+  };
+
+  let saved: Record<string, unknown> | null = null;
+  if (existing?.id) {
+    const update = await client
+      .from("photos")
+      .update(payload)
+      .eq("id", existing.id)
+      .select(
+        "id,golfer_id,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
+      )
+      .single();
+    if (update.error) throw new ApiError(500, update.error.message);
+    saved = update.data as Record<string, unknown>;
+  } else {
+    const insert = await client
+      .from("photos")
+      .insert(payload)
+      .select(
+        "id,golfer_id,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
+      )
+      .single();
+
+    if (insert.error?.code === "23505") {
+      // A second browser may have created the row after our initial lookup.
+      const retry = await client
+        .from("photos")
+        .update(payload)
+        .eq("golfer_id", golferId)
+        .eq("linked_type", "golfer")
+        .select(
+          "id,golfer_id,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
+        )
+        .single();
+      if (retry.error) throw new ApiError(500, retry.error.message);
+      saved = retry.data as Record<string, unknown>;
+    } else if (insert.error) {
+      throw new ApiError(500, insert.error.message);
+    } else {
+      saved = insert.data as Record<string, unknown>;
+    }
+  }
+
+  if (previousPath && previousPath !== storagePath) {
+    // The database already points at the new object, so a storage cleanup
+    // failure must not turn a successful replacement into a false UI error.
+    await client.storage.from(photoBucket).remove([previousPath]);
+  }
+
+  return jsonResponse(200, {
+    photo: safePhoto(saved || {}, requestApiBase(req)),
   });
 }
 
@@ -1515,6 +1523,10 @@ async function passportBundle(
   let tournamentsQuery = adminClient().from("tournaments")
     .select("id,post_id,event_name,played_on,division,score,finish,result_url,story")
     .in("post_id", postIds);
+  let goalsQuery = adminClient().from("goals")
+    .select("id,title,description,progress_label,status,sort_order")
+    .eq("golfer_id", golferId)
+    .order("sort_order", { ascending: true });
   if (!owner) {
     achievementsQuery = achievementsQuery.eq("is_approved", true).in("visibility", [
       "public",
@@ -1526,6 +1538,7 @@ async function passportBundle(
       "public",
       "unlisted",
     ]);
+    goalsQuery = goalsQuery.eq("is_approved", true).in("visibility", ["public", "unlisted"]);
   }
   const [
     achievementsResult,
@@ -1536,10 +1549,7 @@ async function passportBundle(
     courseHistoryResult,
   ] = await Promise.all([
     postIds.length ? achievementsQuery : empty,
-    adminClient().from("goals")
-      .select("id,title,description,progress_label,status,sort_order").eq("golfer_id", golferId)
-      .eq("is_approved", true).in("visibility", ["public", "unlisted"])
-      .order("sort_order", { ascending: true }),
+    goalsQuery,
     postIds.length ? stampsQuery : empty,
     postIds.length ? roundsQuery : empty,
     postIds.length ? tournamentsQuery : empty,
@@ -1961,17 +1971,19 @@ async function handleRevokeShare(req: Request, golferId: string, shareId: string
 
 async function handlePhotoAsset(req: Request, photoId: string) {
   const { data: photo, error } = await adminClient().from("photos")
-    .select("golfer_id,post_id,linked_type,storage_path,is_approved").eq("id", photoId)
+    .select("golfer_id,post_id,linked_type,storage_path,visibility,is_approved").eq("id", photoId)
     .maybeSingle();
   if (error) throw new ApiError(500, error.message);
   if (!photo) throw new ApiError(404, "Photo not found");
   const { data: golfer } = await adminClient().from("golfers").select("passport_mode")
     .eq("id", photo.golfer_id).maybeSingle();
-  let published = photo.linked_type === "golfer" && photo.is_approved;
+  const photoCanBeShared = photo.is_approved &&
+    ["public", "unlisted"].includes(cleanString(photo.visibility));
+  let published = photo.linked_type === "golfer" && photoCanBeShared;
   if (photo.post_id) {
     const { data: post } = await adminClient().from("memories").select("publication_status")
       .eq("id", photo.post_id).maybeSingle();
-    published = post?.publication_status === "shared";
+    published = photoCanBeShared && post?.publication_status === "shared";
   }
   const token = cleanString(new URL(req.url).searchParams.get("share"));
   const share = token ? await activeShareToken(token) : null;
@@ -2024,10 +2036,11 @@ async function route(req: Request) {
   if (req.method === "GET" && dashboardEntriesMatch) {
     return handleDashboardEntries(req, dashboardEntriesMatch[1]);
   }
-  if (req.method === "POST" && pathname === "/admin/backfill-course-photos") {
-    return handleBackfillCoursePhotos(req);
-  }
   if (req.method === "POST" && pathname === "/golfers") return handleCreateGolfer(req);
+  const profilePhotoMatch = pathname.match(/^\/golfers\/([^/]+)\/profile-photo$/);
+  if (req.method === "PUT" && profilePhotoMatch) {
+    return handleReplaceProfilePhoto(req, profilePhotoMatch[1]);
+  }
   const golferMatch = pathname.match(/^\/golfers\/([^/]+)$/);
   if (req.method === "PATCH" && golferMatch) return handleUpdateGolfer(req, golferMatch[1]);
 

@@ -3,23 +3,23 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Kara Walker | Junior Golf Passport</title>
+    <title>Junior Golf Passport</title>
     <meta name="robots" content="noindex,nofollow">
     <meta name="referrer" content="no-referrer">
     <meta
       name="description"
-      content="Kara Walker's Junior Golf Passport: courses played, states played, favorite rounds, achievements, tournament history, photos, memories, and goals."
+      content="A private Junior Golf Passport for approved courses, memories, achievements, photos, and goals."
     >
-    <meta property="og:title" content="Kara Walker | Junior Golf Passport">
+    <meta property="og:title" content="Junior Golf Passport">
     <meta property="og:description" content="Courses played, memories made, milestones earned.">
     <meta property="og:type" content="profile">
     <meta property="og:url" content="https://juniorgolfpassport.com/Kara/">
-    <meta property="og:image" content="https://juniorgolfpassport.com/assets/junior-golf-hero.png">
+    <meta property="og:image" content="https://juniorgolfpassport.com/assets/junior-golf-hero.jpg">
     <link rel="stylesheet" href="/styles.css?v=ai-draft-feedback-20260731">
   </head>
   <body class="profile-page" data-golfer-slug="kara">
     <div class="edit-mode-bar" id="edit-mode-bar" hidden>
-      &#9998; Editing mode — your changes save to Kara's passport
+      &#9998; Editing mode — your changes save to this passport
     </div>
     <header class="site-header">
       <a class="brand" href="/">
@@ -27,9 +27,10 @@
         <span>Junior Golf Passport</span>
       </a>
       <nav aria-label="Primary">
-        <a href="#map">Map</a>
-        <a href="#resume">Golf Resume</a>
-        <a href="#course-history">History</a>
+        <a href="#posts" data-passport-nav hidden>Memories</a>
+        <a href="#map" data-passport-nav hidden>Map</a>
+        <a href="#resume" data-passport-nav hidden>Golf Resume</a>
+        <a href="#course-history" data-passport-nav hidden>History</a>
         <a href="/account/?return=/Kara/" id="nav-sign-in-link">Sign In</a>
       </nav>
     </header>
@@ -37,17 +38,17 @@
     <main>
       <section class="profile-hero profile-masthead">
         <div class="profile-card passport-card">
-          <button class="profile-photo" id="profile-photo-button" type="button" aria-label="View Kara Walker profile photo">K</button>
+          <button class="profile-photo" id="profile-photo-button" type="button" aria-label="View golfer profile photo">J</button>
           <input id="profile-photo-input" type="file" accept="image/*" hidden>
           <div class="profile-summary">
-            <h1>Kara Walker</h1>
-            <p class="profile-meta">Junior golfer</p>
-            <p class="profile-location">Texas</p>
+            <h1>Loading Passport</h1>
+            <p class="profile-meta">Junior Golf Passport</p>
+            <p class="profile-location" hidden></p>
             <p class="profile-bio">
-              Courses played, memories made, milestones earned.
+              Opening this golfer's approved memories and milestones.
             </p>
             <div class="profile-actions">
-              <button class="button primary" id="share-button" type="button">Share Page</button>
+              <button class="button primary" id="share-button" type="button" hidden>Share Page</button>
               <a class="button secondary" id="profile-sign-in-link" href="/account/?return=/Kara/">Sign In to Edit</a>
               <button class="button primary profile-edit-action" id="quick-add-open" type="button" hidden>+ Add Memory</button>
               <button class="button secondary profile-edit-action" id="profile-edit-open" type="button" hidden>Edit Profile</button>
@@ -59,14 +60,6 @@
         </div>
       </section>
 
-      <section class="passport-map-band" id="map" aria-label="Kara's golf map" data-passport-content hidden>
-        <iframe
-          class="map-frame profile-map-frame"
-          src="/Kara/map/?embed=profile"
-          title="Kara Walker interactive golfed states map"
-        ></iframe>
-      </section>
-
       <section class="profile-section scrapbook-feed-section" id="posts" data-passport-content hidden>
         <div class="section-heading compact-heading">
           <p class="eyebrow">Golf scrapbook</p>
@@ -75,6 +68,15 @@
         <div class="scrapbook-feed" id="scrapbook-feed">
           <p class="empty-state">Loading memories...</p>
         </div>
+      </section>
+
+      <section class="passport-map-band" id="map" aria-label="Golfer course map" data-passport-content hidden>
+        <iframe
+          class="map-frame profile-map-frame"
+          src="/Kara/map/?embed=profile"
+          title="Interactive golf course map"
+          loading="lazy"
+        ></iframe>
       </section>
 
       <section class="profile-section golf-resume" id="resume" data-passport-content hidden>
@@ -90,7 +92,7 @@
           <section class="profile-section compact-profile-section" id="courses">
             <div class="section-heading compact-heading">
               <p class="eyebrow">Course history</p>
-              <h2>Courses Kara has played.</h2>
+              <h2>Courses played.</h2>
             </div>
             <div class="course-chip-row" aria-label="Course filters"></div>
             <div class="course-card-grid course-history-grid">
@@ -131,9 +133,9 @@
         <div class="profile-photo-large" id="profile-photo-modal-image" aria-hidden="true">K</div>
         <div>
           <p class="eyebrow">Golfer profile</p>
-          <h2 id="profile-photo-modal-name">Kara Walker</h2>
+          <h2 id="profile-photo-modal-name">Junior golfer</h2>
           <p class="profile-modal-meta" id="profile-photo-modal-meta">Courses played, memories made, milestones earned.</p>
-          <p id="profile-photo-modal-bio">Kara's Junior Golf Passport collects courses, memories, photos, achievements, tournaments, and goals.</p>
+          <p id="profile-photo-modal-bio">This Junior Golf Passport collects approved courses, memories, photos, achievements, tournaments, and goals.</p>
           <form class="profile-owner-form" id="profile-owner-form" hidden>
             <div class="quick-add-row">
               <label><span>Name</span><input id="profile-edit-name" type="text" maxlength="80" required></label>
@@ -163,7 +165,7 @@
       <section class="quick-add-modal" role="dialog" aria-modal="true" aria-labelledby="quick-add-title">
         <header class="quick-add-header">
           <span class="quick-add-header-spacer" aria-hidden="true"></span>
-          <h2 id="quick-add-title">Quick Add Memory for Kara</h2>
+          <h2 id="quick-add-title">Add a Golf Memory</h2>
           <button class="icon-button" id="quick-add-close" type="button" aria-label="Close quick add">&times;</button>
         </header>
 
@@ -294,7 +296,7 @@
     </div>
 
     <footer>
-      <p>&copy; 2026 Junior Golf Passport. Kara's page is parent-managed.</p>
+      <p>&copy; 2026 Junior Golf Passport. Junior profiles are parent-managed.</p>
       <nav aria-label="Footer">
         <a href="/">Home</a>
         <a href="/golfers/">Golfers</a>
