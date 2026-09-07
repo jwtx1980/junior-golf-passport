@@ -8,6 +8,20 @@
   function byId(id) { return document.getElementById(id); }
   function status(message) { byId("account-status").textContent = message || ""; }
   function authStatus(message) { byId("account-auth-status").textContent = message || ""; }
+  function setView(view) {
+    byId("account-intro").hidden = view !== "auth";
+    byId("account-auth").hidden = view !== "auth";
+    byId("account-state").hidden = view !== "state";
+    byId("account-app").hidden = view !== "app";
+    document.body.setAttribute("data-account-view", view);
+  }
+  function showAccountState(title, message, canRetry) {
+    byId("account-state-title").textContent = title;
+    byId("account-state-copy").textContent = message;
+    byId("account-state-spinner").hidden = Boolean(canRetry);
+    byId("account-retry").hidden = !canRetry;
+    setView("state");
+  }
   function escapeHtml(value) {
     return String(value || "").replace(/[&<>"']/g, function (char) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char];
@@ -70,64 +84,124 @@
   function passportUrl(golfer) {
     return golfer.slug === "kara" ? "/Kara/" : "/passport/?golfer=" + encodeURIComponent(golfer.slug);
   }
+  function passportMode(golfer) {
+    var mode = golfer.passport_mode || (golfer.visibility === "unlisted" ? "link_only" : golfer.visibility);
+    return ["private", "link_only", "public"].indexOf(mode) >= 0 ? mode : "private";
+  }
+  function modeLabel(mode) {
+    return { private: "Private", link_only: "Link-only", public: "Public" }[mode] || "Private";
+  }
+  function golferInitial(name) {
+    return String(name || "G").trim().charAt(0).toUpperCase() || "G";
+  }
   function renderPassports() {
     var rows = passportRows();
     var host = byId("account-passports");
     if (!rows.length) {
-      host.innerHTML = '<p class="empty-state">Create your first private passport below.</p>';
+      host.innerHTML = '<div class="account-empty-state"><span aria-hidden="true">＋</span><div><strong>Create your first passport</strong>' +
+        '<p>Add a golfer below to begin a private family golf journal.</p></div></div>';
       return;
     }
     host.innerHTML = rows.map(function (row) {
       var golfer = row.golfers || {};
-      var mode = golfer.passport_mode || (golfer.visibility === "unlisted" ? "link_only" : golfer.visibility) || "private";
+      var mode = passportMode(golfer);
+      var label = modeLabel(mode);
+      var location = golfer.home_state ? escapeHtml(golfer.home_state) : "Home course not set";
       return '<article class="account-passport" data-golfer-id="' + escapeHtml(golfer.id) + '">' +
-        '<div><strong>' + escapeHtml(golfer.display_name) + '</strong><span>' + escapeHtml(golfer.home_state || "") + '</span></div>' +
-        '<a class="button primary" href="' + passportUrl(golfer) + '">Open Passport</a>' +
-        '<label><span>Visibility</span><select data-mode><option value="private"' + (mode === "private" ? " selected" : "") +
-        '>Private</option><option value="link_only"' + (mode === "link_only" ? " selected" : "") +
-        '>Link-only</option><option value="public"' + (mode === "public" ? " selected" : "") +
-        '>Public</option></select></label>' +
-        '<button class="button secondary" type="button" data-save-mode>Save Visibility</button>' +
-        '<button class="button secondary" type="button" data-create-share>Create Share Link</button>' +
-        '<div class="account-share-list" data-shares><span>Loading share links…</span></div></article>';
+        '<div class="account-passport-top"><span class="account-passport-avatar" aria-hidden="true">' +
+        escapeHtml(golferInitial(golfer.display_name)) + '</span><div class="account-passport-copy"><p>Golf passport</p><h2>' +
+        escapeHtml(golfer.display_name || "Golfer") + '</h2><span>' + location + '</span></div></div>' +
+        '<div class="account-passport-action"><span class="account-privacy-badge account-privacy-' + mode +
+        '" data-mode-badge>' + label + '</span><a class="button primary account-open-passport" href="' +
+        passportUrl(golfer) + '">Open Passport <span aria-hidden="true">→</span></a></div>' +
+        '<details class="account-sharing" data-sharing><summary><span>Sharing &amp; privacy</span><small data-mode-summary>' +
+        label + '</small></summary><div class="account-sharing-body"><div class="account-visibility-row">' +
+        '<label><span>Who can open this passport?</span><select data-mode><option value="private"' +
+        (mode === "private" ? " selected" : "") + '>Private</option><option value="link_only"' +
+        (mode === "link_only" ? " selected" : "") + '>Link-only</option><option value="public"' +
+        (mode === "public" ? " selected" : "") + '>Public</option></select></label>' +
+        '<button class="button secondary" type="button" data-save-mode>Save</button></div>' +
+        '<p class="account-sharing-help">Private keeps it family-only. Link-only lets invited people use an expiring link.</p>' +
+        '<button class="button secondary account-create-share" type="button" data-create-share>Create Share Link</button>' +
+        '<div class="account-share-list" data-shares><span>Loading active links…</span></div>' +
+        '</div></details></article>';
     }).join("");
-    rows.forEach(function (row) { loadShares(row.golfers.id); });
+    host.querySelectorAll("[data-sharing]").forEach(function (panel) {
+      panel.addEventListener("toggle", function () {
+        if (!panel.open) return;
+        var card = panel.closest(".account-passport");
+        loadShares(card.getAttribute("data-golfer-id")).catch(function () {});
+      });
+    });
   }
-  async function loadShares(golferId) {
-    var payload = await api("/passports/" + golferId + "/share-tokens");
+  async function loadShares(golferId, force) {
     var card = document.querySelector('[data-golfer-id="' + golferId + '"]');
     if (!card) return;
     var host = card.querySelector("[data-shares]");
-    var active = (payload.shares || []).filter(function (share) {
-      return !share.revoked_at && (!share.expires_at || Date.parse(share.expires_at) > Date.now());
-    });
-    host.innerHTML = active.length ? active.map(function (share) {
-      var expiry = share.expires_at
-        ? " · expires " + new Date(share.expires_at).toLocaleDateString()
-        : "";
-      return '<div><span>' + escapeHtml(share.label || "Private link") + escapeHtml(expiry) + '</span><button type="button" aria-label="Revoke ' +
-        escapeHtml(share.label || "private link") + '" data-revoke-share="' +
-        escapeHtml(share.id) + '">Revoke</button></div>';
-    }).join("") : "<span>No active share links.</span>";
+    if (host.getAttribute("data-loading") === "true") return;
+    if (!force && host.getAttribute("data-loaded") === "true") return;
+    host.setAttribute("data-loading", "true");
+    host.setAttribute("aria-busy", "true");
+    host.innerHTML = '<span class="account-share-loading">Loading active links…</span>';
+    try {
+      var payload = await api("/passports/" + golferId + "/share-tokens");
+      var active = (payload.shares || []).filter(function (share) {
+        return !share.revoked_at && (!share.expires_at || Date.parse(share.expires_at) > Date.now());
+      });
+      host.innerHTML = active.length ? active.map(function (share) {
+        var expiry = share.expires_at
+          ? "Expires " + new Date(share.expires_at).toLocaleDateString()
+          : "No expiration";
+        return '<div class="account-share-item"><span><strong>' + escapeHtml(share.label || "Private link") +
+          '</strong><small>' + escapeHtml(expiry) + '</small></span><button class="account-revoke-share" type="button" aria-label="Revoke ' +
+          escapeHtml(share.label || "private link") + '" data-revoke-share="' + escapeHtml(share.id) +
+          '">Revoke</button></div>';
+      }).join("") : '<span class="account-no-shares">No active share links.</span>';
+      host.setAttribute("data-loaded", "true");
+    } catch (error) {
+      host.removeAttribute("data-loaded");
+      host.innerHTML = '<div class="account-share-error"><span>' + escapeHtml(error.message || "Share links could not be loaded.") +
+        '</span><button type="button" data-retry-shares>Try again</button></div>';
+      throw error;
+    } finally {
+      host.removeAttribute("data-loading");
+      host.removeAttribute("aria-busy");
+    }
   }
   async function refresh() {
     state.me = await api("/me");
-    byId("account-heading").textContent = (state.me.profile.display_name || "Your") + " passports";
-    byId("settings-name").value = state.me.profile.display_name || "";
+    var displayName = state.me.profile.display_name || "";
+    byId("account-greeting").textContent = displayName ? "Welcome, " + displayName : "Welcome back";
+    byId("account-heading").textContent = "Your passports";
+    byId("settings-name").value = displayName;
     renderPassports();
   }
   async function load() {
-    if (!client) { authStatus("Account service is unavailable."); return; }
-    authStatus("Checking your account…");
-    var result = await client.auth.getSession();
-    state.session = result.data.session;
-    byId("account-auth").hidden = Boolean(state.session);
-    byId("account-app").hidden = !state.session;
-    byId("account-intro").hidden = Boolean(state.session);
-    if (state.session) {
-      await refresh();
-    } else {
-      authStatus("");
+    if (!client) {
+      showAccountState("Account service unavailable", "Please refresh the page and try again.", true);
+      throw new Error("Account service is unavailable.");
+    }
+    showAccountState("Checking your account", "One moment while we find your passports.", false);
+    try {
+      var result = await client.auth.getSession();
+      if (result.error) throw result.error;
+      state.session = result.data.session;
+      if (state.session) {
+        showAccountState("Opening your passports", "Loading your private account…", false);
+        await refresh();
+        status("");
+        setView("app");
+      } else {
+        authStatus("");
+        setView("auth");
+      }
+    } catch (error) {
+      showAccountState(
+        "We couldn't open your account",
+        error.message || "Check your connection and try again.",
+        true
+      );
+      throw error;
     }
   }
   async function signIn() {
@@ -196,6 +270,7 @@
     byId("new-passport-name").value = "";
     byId("new-passport-state").value = "";
     await refresh();
+    byId("account-create-panel").open = false;
     status("Private passport created.");
   }
   function run(button, handler, output) {
@@ -212,6 +287,18 @@
       });
     });
   }
+  function runCardAction(button, handler) {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.setAttribute("aria-busy", "true");
+    status("");
+    Promise.resolve(handler()).catch(function (error) {
+      status(error.message);
+    }).finally(function () {
+      button.disabled = false;
+      button.setAttribute("aria-busy", "false");
+    });
+  }
   byId("account-auth").addEventListener("submit", function (event) {
     event.preventDefault();
     var button = state.authMode === "create" ? byId("account-sign-up") : byId("account-sign-in");
@@ -221,11 +308,16 @@
   run(byId("account-sign-in"), signIn, authStatus);
   run(byId("account-sign-up"), signUp, authStatus);
   run(byId("account-magic"), magicLink, authStatus);
+  run(byId("account-retry"), load, function () {});
   byId("account-mode-toggle").addEventListener("click", function () {
     setAuthMode(state.authMode === "create" ? "signin" : "create");
     (state.authMode === "create" ? byId("account-name") : byId("account-email")).focus();
   });
   run(byId("new-passport-save"), createPassport);
+  byId("account-create").addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (!byId("new-passport-save").disabled) byId("new-passport-save").click();
+  });
   run(byId("settings-save"), async function () {
     var name = byId("settings-name").value.trim();
     var password = byId("settings-password").value;
@@ -236,6 +328,10 @@
     if (name) await api("/me", { method: "PATCH", body: { display_name: name } });
     await refresh();
     status("Account settings saved.");
+  });
+  byId("account-settings").addEventListener("submit", function (event) {
+    event.preventDefault();
+    if (!byId("settings-save").disabled) byId("settings-save").click();
   });
   run(byId("account-sign-out"), async function () {
     await client.auth.signOut();
@@ -248,32 +344,51 @@
     if (!card) return;
     var golferId = card.getAttribute("data-golfer-id");
     if (event.target.matches("[data-save-mode]")) {
+      var saveButton = event.target;
       var row = passportRows().find(function (item) { return item.golfers.id === golferId; });
-      api("/golfers/" + golferId, { method: "PATCH", body: Object.assign({}, row.golfers, {
-        passport_mode: card.querySelector("[data-mode]").value
-      }) }).then(refresh).then(function () { status("Visibility updated."); }).catch(function (e) { status(e.message); });
+      var selectedMode = card.querySelector("[data-mode]").value;
+      runCardAction(saveButton, function () {
+        return api("/golfers/" + golferId, { method: "PATCH", body: Object.assign({}, row.golfers, {
+          passport_mode: selectedMode
+        }) }).then(function () {
+          row.golfers.passport_mode = selectedMode;
+          var badge = card.querySelector("[data-mode-badge]");
+          badge.className = "account-privacy-badge account-privacy-" + selectedMode;
+          badge.textContent = modeLabel(selectedMode);
+          card.querySelector("[data-mode-summary]").textContent = modeLabel(selectedMode);
+          status("Sharing preference saved.");
+        });
+      });
     }
     if (event.target.matches("[data-create-share]")) {
-      var expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-      api("/passports/" + golferId + "/share-tokens", {
-        method: "POST", body: { label: "Family or recruiter link", expires_on: expires }
-      }).then(function (payload) {
-        var url = payload.share.url;
-        var copied = navigator.clipboard && navigator.clipboard.writeText
-          ? navigator.clipboard.writeText(url).then(function () {
-            status("Private 30-day share link copied.");
-          }).catch(function () {
-            status("Private share link ready: " + url);
-          })
-          : Promise.resolve(status("Private share link ready: " + url));
-        return copied.then(function () { return loadShares(golferId); });
-      }).catch(function (e) { status(e.message); });
+      var shareButton = event.target;
+      runCardAction(shareButton, function () {
+        var expires = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        return api("/passports/" + golferId + "/share-tokens", {
+          method: "POST", body: { label: "Family or recruiter link", expires_on: expires }
+        }).then(function (payload) {
+          var url = payload.share.url;
+          var copied = navigator.clipboard && navigator.clipboard.writeText
+            ? navigator.clipboard.writeText(url).then(function () {
+              status("Private 30-day share link copied.");
+            }).catch(function () {
+              status("Private share link ready: " + url);
+            })
+            : Promise.resolve(status("Private share link ready: " + url));
+          return copied.then(function () { return loadShares(golferId, true); });
+        });
+      });
     }
     if (event.target.matches("[data-revoke-share]")) {
-      api("/passports/" + golferId + "/share-tokens/" +
-        event.target.getAttribute("data-revoke-share") + "/revoke", { method: "POST" })
-        .then(function () { status("Share link revoked."); return loadShares(golferId); })
-        .catch(function (e) { status(e.message); });
+      var revokeButton = event.target;
+      runCardAction(revokeButton, function () {
+        return api("/passports/" + golferId + "/share-tokens/" +
+          revokeButton.getAttribute("data-revoke-share") + "/revoke", { method: "POST" })
+          .then(function () { status("Share link revoked."); return loadShares(golferId, true); });
+      });
+    }
+    if (event.target.matches("[data-retry-shares]")) {
+      loadShares(golferId, true).catch(function () {});
     }
   });
   client && client.auth.onAuthStateChange(function (_event, session) {
@@ -281,5 +396,5 @@
   });
   var requestedMode = new URLSearchParams(location.search).get("mode");
   setAuthMode(requestedMode === "create" ? "create" : "signin");
-  load().catch(function (error) { authStatus(error.message); });
+  load().catch(function () {});
 })();

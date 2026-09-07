@@ -1005,13 +1005,14 @@ async function handleCreatePhoto(req: Request) {
       uploaded_by: user.id,
     })
     .select(
-      "id,golfer_id,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
+      "id,golfer_id,storage_path,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
     )
     .single();
 
   if (error) throw new ApiError(500, error.message);
+  const [signedPhoto] = await addSignedPhotoUrls([data as Record<string, unknown>]);
   return jsonResponse(201, {
-    photo: safePhoto(data as Record<string, unknown>, requestApiBase(req)),
+    photo: safePhoto(signedPhoto || data as Record<string, unknown>, requestApiBase(req)),
   });
 }
 
@@ -1063,7 +1064,7 @@ async function handleReplaceProfilePhoto(req: Request, golferIdValue: string) {
       .update(payload)
       .eq("id", existing.id)
       .select(
-        "id,golfer_id,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
+        "id,golfer_id,storage_path,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
       )
       .single();
     if (update.error) throw new ApiError(500, update.error.message);
@@ -1073,7 +1074,7 @@ async function handleReplaceProfilePhoto(req: Request, golferIdValue: string) {
       .from("photos")
       .insert(payload)
       .select(
-        "id,golfer_id,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
+        "id,golfer_id,storage_path,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
       )
       .single();
 
@@ -1085,7 +1086,7 @@ async function handleReplaceProfilePhoto(req: Request, golferIdValue: string) {
         .eq("golfer_id", golferId)
         .eq("linked_type", "golfer")
         .select(
-          "id,golfer_id,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
+          "id,golfer_id,storage_path,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
         )
         .single();
       if (retry.error) throw new ApiError(500, retry.error.message);
@@ -1103,8 +1104,9 @@ async function handleReplaceProfilePhoto(req: Request, golferIdValue: string) {
     await client.storage.from(photoBucket).remove([previousPath]);
   }
 
+  const [signedPhoto] = await addSignedPhotoUrls(saved ? [saved] : []);
   return jsonResponse(200, {
-    photo: safePhoto(saved || {}, requestApiBase(req)),
+    photo: safePhoto(signedPhoto || saved || {}, requestApiBase(req)),
   });
 }
 
@@ -1529,7 +1531,9 @@ async function passportBundle(
   const postIds = postRows.map((post) => cleanString(post.id)).filter(Boolean);
 
   let photoQuery = adminClient().from("photos")
-    .select("id,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height")
+    .select(
+      "id,storage_path,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
+    )
     .eq("golfer_id", golferId).order("display_order", { ascending: true });
   if (!owner) {
     photoQuery = photoQuery.eq("is_approved", true).in("visibility", ["public", "unlisted"]);
@@ -1606,9 +1610,9 @@ async function passportBundle(
   const rounds = (roundsResult.data || []) as Record<string, unknown>[];
   const tournaments = (tournamentsResult.data || []) as Record<string, unknown>[];
   const photoRows = ((photosResult.data || []) as Record<string, unknown>[]).filter((photo) =>
-    owner || cleanString(photo.linked_type) === "golfer" ||
-    postIds.includes(cleanString(photo.post_id))
+    cleanString(photo.linked_type) === "golfer" || postIds.includes(cleanString(photo.post_id))
   );
+  const signedPhotoRows = await addSignedPhotoUrls(photoRows);
   const courseMap = new Map<string, ReturnType<typeof safeCourse>>();
   for (const post of postRows) {
     const safe = post.courses && typeof post.courses === "object"
@@ -1637,7 +1641,7 @@ async function passportBundle(
     golfer: safeGolfer(golfer),
     owner,
     posts,
-    photos: photoRows.map((photo) =>
+    photos: signedPhotoRows.map((photo) =>
       safePhoto(
         photo as Record<string, unknown>,
         requestApiBase(req),

@@ -106,6 +106,8 @@
   var PROFILE_PHOTO_CAPTION = "Profile photo";
   var MAX_PHOTO_DIMENSION = 1600;
   var PHOTO_JPEG_QUALITY = 0.82;
+  var PROFILE_PHOTO_MAX_DIMENSION = 800;
+  var PROFILE_PHOTO_JPEG_QUALITY = 0.78;
   var PROFILE_PHOTO_CACHE_MAX_AGE_MS = 45 * 60 * 1000;
   var PASSPORT_LOAD_TIMEOUT_MS = 15000;
   var PHOTO_LOAD_TIMEOUT_MS = 20000;
@@ -649,9 +651,18 @@
         '" data-post-id="' + escapeHtml(entry.record.id) + '" aria-label="' +
         escapeHtml((canEdit ? "Move " : "") + stamp.label + " stamp") + '">' +
         '<img src="/assets/stamps/' + escapeHtml(slug) +
-        '.svg" alt="" aria-hidden="true" onerror="this.style.display=\'none\'">' +
+        '.svg" alt="" aria-hidden="true" loading="lazy" decoding="async" onerror="this.style.display=\'none\'">' +
         '<span>' + escapeHtml(stamp.label) + '</span></button>';
     }).join("") + '</div>';
+  }
+
+  function photoImageAttributes(photo) {
+    var width = Number(photo && photo.width);
+    var height = Number(photo && photo.height);
+    var dimensions = width > 0 && height > 0
+      ? ' width="' + Math.round(width) + '" height="' + Math.round(height) + '"'
+      : "";
+    return dimensions + ' loading="lazy" decoding="async"';
   }
 
   function entryDetailChips(entry) {
@@ -704,14 +715,14 @@
     if (heroPhoto && heroPhoto.signed_url) {
       heroHtml = '<div class="post-hero">' +
         heroFallback +
-        '<img src="' + escapeHtml(heroPhoto.signed_url) + '" alt="' + escapeHtml(heroPhoto.caption || courseName) + '">' +
+        '<img src="' + escapeHtml(heroPhoto.signed_url) + '" alt="' + escapeHtml(heroPhoto.caption || courseName) + '"' + photoImageAttributes(heroPhoto) + '>' +
         (canEdit ? '<button class="post-hero-btn" type="button" data-edit-photo="' + escapeHtml(heroPhoto.id) + '">Edit Photo</button>' : '') +
         stampLayerHtml(entry, canEdit) +
         '</div>';
     } else if (course.photo_url) {
       heroHtml = '<div class="post-hero">' +
         heroFallback +
-        '<img src="' + escapeHtml(course.photo_url) + '" alt="' + escapeHtml(courseName) + '">' +
+        '<img src="' + escapeHtml(course.photo_url) + '" alt="' + escapeHtml(courseName) + '" loading="lazy" decoding="async">' +
         (addPhotoAttr ? '<button class="post-hero-btn post-hero-add"' + addPhotoAttr + ' type="button">+ Add Your Photo</button>' : '') +
         stampLayerHtml(entry, canEdit) +
         '</div>';
@@ -727,7 +738,7 @@
       ? '<div class="post-photo-strip">' + extraPhotos.map(function (photo) {
           if (!photo.signed_url) return "";
           return '<figure>' +
-            '<img src="' + escapeHtml(photo.signed_url) + '" alt="' + escapeHtml(photo.caption || "") + '">' +
+            '<img src="' + escapeHtml(photo.signed_url) + '" alt="' + escapeHtml(photo.caption || "") + '"' + photoImageAttributes(photo) + '>' +
             (canEdit ? '<button class="post-strip-edit" type="button" data-edit-photo="' + escapeHtml(photo.id) + '">Edit</button>' : '') +
             (canEdit ? '<button class="post-strip-cover" type="button" data-move-photo="' + escapeHtml(photo.id) + '">Make Cover</button>' : '') +
             (photo.caption ? '<figcaption>' + escapeHtml(photo.caption) + '</figcaption>' : '') +
@@ -1044,7 +1055,7 @@
       return [
         "<article>",
         photo.signed_url
-          ? '<img src="' + escapeHtml(photo.signed_url) + '" alt="' + escapeHtml(caption) + '">'
+          ? '<img src="' + escapeHtml(photo.signed_url) + '" alt="' + escapeHtml(caption) + '"' + photoImageAttributes(photo) + '>'
           : '<div class="memory-placeholder">Photo</div>',
         "<div>",
         "<h3>" + escapeHtml(caption) + "</h3>",
@@ -1621,7 +1632,7 @@
     var upload = await authClient.storage
       .from("passport-photos")
       .upload(path, uploadFile, {
-        cacheControl: "3600",
+        cacheControl: "31536000",
         contentType: uploadFile.type || "image/jpeg",
         upsert: false
       });
@@ -1670,7 +1681,7 @@
     var upload = await authClient.storage
       .from("passport-photos")
       .upload(path, uploadFile, {
-        cacheControl: "3600",
+        cacheControl: "31536000",
         contentType: uploadFile.type || "image/jpeg",
         upsert: false
       });
@@ -2171,7 +2182,7 @@
     });
   }
 
-  async function cappedImageFile(file) {
+  async function cappedImageFile(file, maxDimension, quality) {
     if (!file) return null;
     if (!/^image\//.test(file.type || "")) throw new Error("Choose an image file.");
 
@@ -2180,14 +2191,16 @@
     var height = image.naturalHeight || image.height;
     if (!width || !height) throw new Error("Could not read the image size.");
 
-    var scale = Math.min(1, MAX_PHOTO_DIMENSION / Math.max(width, height));
+    var dimensionLimit = Number(maxDimension) || MAX_PHOTO_DIMENSION;
+    var outputQuality = Number(quality) || PHOTO_JPEG_QUALITY;
+    var scale = Math.min(1, dimensionLimit / Math.max(width, height));
     var canvas = document.createElement("canvas");
     canvas.width = Math.max(1, Math.round(width * scale));
     canvas.height = Math.max(1, Math.round(height * scale));
     var context = canvas.getContext("2d");
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
 
-    var blob = await canvasToBlob(canvas, "image/jpeg", PHOTO_JPEG_QUALITY);
+    var blob = await canvasToBlob(canvas, "image/jpeg", outputQuality);
     var output = new File([blob], jpegFileName(file.name), {
       type: "image/jpeg",
       lastModified: Date.now()
@@ -2235,7 +2248,7 @@
       var upload = await authClient.storage
         .from("passport-photos")
         .upload(path, uploadFile, {
-          cacheControl: "3600",
+          cacheControl: "31536000",
           contentType: uploadFile.type || "image/jpeg",
           upsert: false
         });
@@ -2336,7 +2349,11 @@
     profileState.profilePhotoSaving = true;
     if (profileUi.changePhoto) profileUi.changePhoto.disabled = true;
     try {
-      var uploadFile = await cappedImageFile(file);
+      var uploadFile = await cappedImageFile(
+        file,
+        PROFILE_PHOTO_MAX_DIMENSION,
+        PROFILE_PHOTO_JPEG_QUALITY
+      );
       var path = [
         profileState.editableGolfer.id,
         "profile",
@@ -2345,7 +2362,7 @@
       var upload = await authClient.storage
         .from("passport-photos")
         .upload(path, uploadFile, {
-          cacheControl: "3600",
+          cacheControl: "31536000",
           contentType: uploadFile.type || "image/jpeg",
           upsert: false
         });
@@ -2363,8 +2380,8 @@
       if (!savedPhoto || !savedPhoto.id) {
         throw new Error("The upload finished, but the saved profile photo was not returned.");
       }
-      var storedPreviewUrl = "";
-      if (savedPhoto.image_url) {
+      var storedPreviewUrl = secureAssetUrl(savedPhoto.signed_url || "");
+      if (!storedPreviewUrl && savedPhoto.image_url) {
         try {
           var imageResponse = await fetchWithTimeout(
             savedPhoto.image_url,
@@ -2773,7 +2790,7 @@
     }) : (Array.isArray(data.memories) ? data.memories : []);
     var photoRows = Array.isArray(data.photos) ? data.photos.map(function (photo) {
       return Object.assign({}, photo, {
-        signed_url: secureAssetUrl(photo.image_url || photo.signed_url || null),
+        signed_url: secureAssetUrl(photo.signed_url || photo.image_url || null),
         linked_type: photo.linked_type || (photo.post_id ? "memory" : null),
         linked_id: photo.post_id || photo.linked_id || null
       });
@@ -2948,13 +2965,15 @@
       renderPublicPassport(ownerPassport);
       setText(shareStatus, "");
 
-      var photoResults = await Promise.allSettled((ownerPassport.photos || []).map(async function (photo) {
-        if (!photo.image_url) return;
+      var fallbackPhotos = (ownerPassport.photos || []).filter(function (photo) {
+        return !photo.signed_url && photo.image_url;
+      });
+      var photoResults = await Promise.allSettled(fallbackPhotos.map(async function (photo) {
         var response = await fetchWithTimeout(photo.image_url, { headers: authHeaders() }, PHOTO_LOAD_TIMEOUT_MS);
         if (!response.ok) throw new Error("Photo request failed");
         photo.image_url = URL.createObjectURL(await response.blob());
-        renderPublicPassport(ownerPassport);
       }));
+      if (fallbackPhotos.length) renderPublicPassport(ownerPassport);
       if (photoResults.some(function (result) { return result.status === "rejected"; })) {
         setText(shareStatus, "Passport loaded, but one or more photos could not be displayed. Refresh to retry them.");
       }

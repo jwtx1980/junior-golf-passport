@@ -7,6 +7,7 @@
     <meta name="description" content="Sign in and manage your Junior Golf Passport account.">
     <meta name="robots" content="noindex">
     <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/account/account.css?v=ux-20260907">
   </head>
   <body class="account-page">
     <header class="site-header">
@@ -14,18 +15,23 @@
       <nav aria-label="Primary"><a href="/">Home</a></nav>
     </header>
     <main class="account-shell">
-      <section class="account-intro" id="account-intro">
-        <p class="eyebrow">Welcome back to the journey</p>
-        <h1>Your golfer's story is ready when you are.</h1>
-        <p>Open the passport to add a round, save photos, celebrate a first, or simply look back together.</p>
-        <div class="account-intro-points" aria-label="Account benefits">
-          <span><strong>Private by default</strong>New passports begin as family-only spaces.</span>
-          <span><strong>Continue anywhere</strong>Pick up on your phone after the round.</span>
-          <span><strong>You choose who sees it</strong>Share only when the story is ready.</span>
+      <section class="account-intro" id="account-intro" hidden>
+        <div>
+          <p class="eyebrow">Your family golf journal</p>
+          <h1>Pick up where the last round left off.</h1>
+          <p>Sign in to open a passport or save the next memory.</p>
+        </div>
+        <div class="account-passport-art" aria-hidden="true">
+          <div class="account-passport-art-cover">
+            <span class="account-passport-art-mark">JGP</span>
+            <span class="account-passport-art-rule"></span>
+            <strong>Junior Golf<br>Passport</strong>
+            <span class="account-passport-art-stamp">18</span>
+          </div>
         </div>
       </section>
 
-      <form class="account-card account-auth-card" id="account-auth" novalidate>
+      <form class="account-card account-auth-card" id="account-auth" novalidate hidden>
         <p class="eyebrow" id="account-auth-eyebrow">Your account</p>
         <h2 id="account-auth-heading">Open your passport</h2>
         <p class="account-auth-copy" id="account-auth-copy">Sign in to continue where your last round left off.</p>
@@ -48,31 +54,59 @@
         <p class="account-auth-status" id="account-auth-status" role="status" aria-live="polite"></p>
       </form>
 
-      <section class="account-card" id="account-app" hidden>
-        <div class="account-card-heading">
-          <div><p class="eyebrow">Signed in</p><h2 id="account-heading">Your passports</h2></div>
-          <button class="button secondary" id="account-sign-out" type="button">Sign Out</button>
+      <section class="account-state-card" id="account-state" aria-live="polite">
+        <span class="account-state-spinner" id="account-state-spinner" aria-hidden="true"></span>
+        <div>
+          <p class="eyebrow">Junior Golf Passport</p>
+          <h1 id="account-state-title">Checking your account</h1>
+          <p id="account-state-copy">One moment while we find your passports.</p>
         </div>
-        <div id="account-passports"></div>
-        <form class="account-create-passport" id="account-create">
-          <h3>Create a private passport</h3>
-          <label><span>Golfer name</span><input id="new-passport-name" type="text"></label>
-          <label><span>Home state</span><input id="new-passport-state" type="text"></label>
-          <button class="button primary" id="new-passport-save" type="button">Create Passport</button>
-        </form>
-        <hr>
-        <h3>Account settings</h3>
-        <label><span>Display name</span><input id="settings-name" type="text" autocomplete="name"></label>
-        <label><span>New password</span><input id="settings-password" type="password" autocomplete="new-password"></label>
-        <div class="button-row">
-          <button class="button primary" id="settings-save" type="button">Save Settings</button>
+        <button class="button secondary" id="account-retry" type="button" hidden>Try Again</button>
+      </section>
+
+      <section class="account-dashboard" id="account-app" hidden>
+        <header class="account-dashboard-head">
+          <div>
+            <p class="eyebrow" id="account-greeting">Welcome back</p>
+            <h1 id="account-heading">Your passports</h1>
+            <p>Open a passport to add a memory or enjoy the journey so far.</p>
+          </div>
+          <button class="account-sign-out" id="account-sign-out" type="button">Sign out</button>
+        </header>
+
+        <p class="account-dashboard-status" id="account-status" role="status" aria-live="polite"></p>
+        <div class="account-passport-grid" id="account-passports"></div>
+
+        <div class="account-dashboard-secondary">
+          <details class="account-panel" id="account-create-panel">
+            <summary>
+              <span><strong>Add another golfer</strong><small>Create a private passport for another golfer.</small></span>
+            </summary>
+            <form class="account-create-passport account-panel-body" id="account-create">
+              <label><span>Golfer name</span><input id="new-passport-name" type="text" autocomplete="off"></label>
+              <label><span>Home state or province</span><input id="new-passport-state" type="text" autocomplete="address-level1"></label>
+              <button class="button secondary account-panel-action" id="new-passport-save" type="button">Create Passport</button>
+            </form>
+          </details>
+
+          <details class="account-panel" id="account-settings-panel">
+            <summary>
+              <span><strong>Account settings</strong><small>Update your name or password.</small></span>
+            </summary>
+            <form class="account-settings account-panel-body" id="account-settings">
+              <label><span>Display name</span><input id="settings-name" type="text" autocomplete="name"></label>
+              <label><span>New password</span><input id="settings-password" type="password" autocomplete="new-password" minlength="12"></label>
+              <div class="button-row">
+                <button class="button secondary account-panel-action" id="settings-save" type="button">Save Settings</button>
+              </div>
+            </form>
+          </details>
         </div>
-        <p id="account-status" role="status" aria-live="polite"></p>
       </section>
     </main>
     <script src="/assets/vendor/supabase.js"></script>
     <script src="/assets/vendor/supabase-global.js"></script>
     <script src="/config.js"></script>
-    <script src="/account/account.js"></script>
+    <script src="/account/account.js?v=ux-20260907"></script>
   </body>
 </html>

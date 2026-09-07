@@ -69,6 +69,7 @@ export function safePost(row: JsonRecord) {
 export function safePhoto(row: JsonRecord, apiBase: string, shareToken?: string | null) {
   const id = text(row.id);
   const query = shareToken ? `?share=${encodeURIComponent(shareToken)}` : "";
+  const signedUrl = text(row.signed_url);
   return {
     id,
     caption: text(row.caption),
@@ -79,6 +80,7 @@ export function safePhoto(row: JsonRecord, apiBase: string, shareToken?: string 
     width: number(row.width),
     height: number(row.height),
     image_url: id ? `${apiBase}/media/photos/${id}${query}` : null,
+    ...(signedUrl ? { signed_url: signedUrl } : {}),
   };
 }
 

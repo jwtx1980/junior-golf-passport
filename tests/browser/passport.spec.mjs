@@ -99,6 +99,7 @@ function bundle(owner = false, options = {}) {
 async function mockApi(page, options = {}) {
   let failedFirstStamp = false;
   let failedFirstPublicPassport = false;
+  let failedFirstMe = false;
   await page.route(`${apiOrigin}/**`, async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace(/^\/passport-api/, "");
@@ -140,14 +141,23 @@ async function mockApi(page, options = {}) {
     if (path === "/passports/private-golfer") {
       return route.fulfill({ status: 404, json: { error: "Passport not found" } });
     }
-    if (path === "/me") {
+    if (path === "/me" && route.request().method() === "GET") {
+      if (options.onMeRequest) options.onMeRequest();
+      if (options.meDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, options.meDelayMs));
+      }
+      if (options.failFirstMe && !failedFirstMe) {
+        failedFirstMe = true;
+        return route.fulfill({ status: 503, json: { error: "Account details are temporarily unavailable." } });
+      }
       return route.fulfill({
         json: {
           profile: {
             id: "00000000-0000-4000-8000-000000000301",
             role: options.admin ? "admin" : "owner",
             has_ai_access: Boolean(options.ai),
-            must_change_password: false
+            must_change_password: false,
+            display_name: options.profileName || "Parent"
           },
           golfers: options.owner ? [{ member_role: "owner", golfers: golfer }] : []
         }
@@ -212,6 +222,10 @@ async function mockApi(page, options = {}) {
           }
         }
       });
+    }
+    if (/^\/passports\/[^/]+\/share-tokens$/.test(path) && route.request().method() === "GET") {
+      if (options.onShareList) options.onShareList();
+      return route.fulfill({ json: { shares: options.shares || [] } });
     }
     if (/^\/passports\/[^/]+\/share-tokens$/.test(path) && route.request().method() === "POST") {
       const body = JSON.parse(route.request().postData() || "{}");
@@ -434,6 +448,34 @@ test("authenticated photo downloads include the Supabase API key", async ({ page
   await expect.poll(() => mediaHeaders?.apikey).toBeTruthy();
   expect(mediaHeaders.authorization).toBe("Bearer test-access-token");
   await expect(page.locator('.post-hero img[src^="blob:"]')).toBeVisible();
+});
+
+test("temporary direct photo URLs skip the authenticated media proxy and load lazily", async ({ page }) => {
+  await installSession(page);
+  let mediaRequests = 0;
+  await mockApi(page, {
+    owner: true,
+    photos: [{
+      id: "signed-photo",
+      post_id: posts[0].id,
+      linked_type: "memory",
+      image_url: `${apiOrigin}/media/photos/signed-photo`,
+      signed_url: "/assets/junior-golf-hero.jpg",
+      caption: "Direct signed photo",
+      is_cover: true,
+      display_order: 0,
+      width: 1737,
+      height: 906
+    }],
+    onMediaRequest: () => { mediaRequests += 1; }
+  });
+  await page.goto("/Kara/");
+  const photo = page.locator(".post-hero img").first();
+  await expect(photo).toHaveAttribute("src", "/assets/junior-golf-hero.jpg");
+  await expect(photo).toHaveAttribute("loading", "lazy");
+  await expect(photo).toHaveAttribute("decoding", "async");
+  await expect(photo).toHaveAttribute("width", "1737");
+  await expect.poll(() => mediaRequests).toBe(0);
 });
 
 test("a failed owner photo download cannot hide the passport or disable section navigation", async ({ page }) => {
@@ -692,6 +734,21 @@ test("caption-only photo edits retain linkage, cover, and order", async ({ page 
   });
 });
 
+test("landing page is visual, concise, and keeps its passport preview above the mobile fold", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+
+  const preview = page.locator(".vh-passport");
+  await expect(preview).toBeVisible();
+  const previewBox = await preview.boundingBox();
+  expect(previewBox.y).toBeLessThan(844);
+  await expect(page.locator("main > section")).toHaveCount(4);
+  expect(await page.locator("main").evaluate((node) => node.innerText.trim().split(/\s+/).length)).toBeLessThan(220);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    await page.evaluate(() => document.documentElement.clientWidth)
+  );
+});
+
 test("account password changes use the authenticated API route", async ({ page }) => {
   await installSession(page);
   let passwordBody = null;
@@ -701,9 +758,56 @@ test("account password changes use the authenticated API route", async ({ page }
   });
   await page.goto("/account/");
   await expect(page.locator("#account-app")).toBeVisible();
+  await page.locator("#account-settings-panel > summary").click();
   await page.locator("#settings-password").fill("A-secure-new-password");
   await page.locator("#settings-save").click();
   await expect.poll(() => passwordBody).toEqual({ password: "A-secure-new-password" });
+});
+
+test("account dashboard keeps advanced controls quiet until requested", async ({ page }) => {
+  await installSession(page);
+  let shareListRequests = 0;
+  await mockApi(page, {
+    owner: true,
+    onShareList: () => { shareListRequests += 1; }
+  });
+  await page.goto("/account/");
+
+  await expect(page.locator("#account-app")).toBeVisible();
+  await expect(page.locator(".account-passport")).toHaveCount(1);
+  await expect(page.getByRole("link", { name: /Open Passport/ })).toBeVisible();
+  await expect(page.locator("#account-app .button.primary")).toHaveCount(1);
+  await expect(page.locator("[data-sharing]")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#account-create-panel")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#account-settings-panel")).not.toHaveAttribute("open", "");
+  expect(shareListRequests).toBe(0);
+
+  await page.locator("[data-sharing] > summary").click();
+  await expect.poll(() => shareListRequests).toBe(1);
+  await expect(page.locator("[data-shares]")).toContainText("No active share links");
+});
+
+test("account waits for private data before revealing the dashboard", async ({ page }) => {
+  await installSession(page);
+  await mockApi(page, { owner: true, meDelayMs: 350 });
+  await page.goto("/account/");
+
+  await expect(page.locator("#account-state")).toBeVisible();
+  await expect(page.locator("#account-state-title")).toHaveText("Opening your passports");
+  await expect(page.locator("#account-app")).toBeHidden();
+  await expect(page.locator("#account-app")).toBeVisible();
+});
+
+test("account load failure offers a clean retry instead of an empty dashboard", async ({ page }) => {
+  await installSession(page);
+  await mockApi(page, { owner: true, failFirstMe: true });
+  await page.goto("/account/");
+
+  await expect(page.locator("#account-state-title")).toHaveText("We couldn't open your account");
+  await expect(page.locator("#account-retry")).toBeVisible();
+  await expect(page.locator("#account-app")).toBeHidden();
+  await page.locator("#account-retry").click();
+  await expect(page.locator("#account-app")).toBeVisible();
 });
 
 test("account entry has one clear sign-in mode and a deliberate create mode", async ({ page }) => {

@@ -252,6 +252,8 @@ const photo = await request("/photos", {
   }
 });
 assert.equal(photo.status, 201);
+assert.equal(typeof photo.body.photo.signed_url, "string");
+assert.equal((await fetch(photo.body.photo.signed_url)).status, 200);
 const patchedPhoto = await request(`/entries/photos/${photo.body.photo.id}`, {
   token: owner.token,
   method: "PATCH",
@@ -344,6 +346,10 @@ assert.equal((await request(`/passports/${golferInsert.data.slug}`)).status, 404
 const ownerDrafts = await request(`/passports/${golferInsert.data.slug}`, { token: owner.token });
 assert.equal(ownerDrafts.status, 200);
 assert.equal(ownerDrafts.body.posts[0].private_note, "Never return this rough note.");
+const ownerPhoto = ownerDrafts.body.photos.find((item) => item.id === photo.body.photo.id);
+assert(ownerPhoto?.signed_url, "Owner passport should include a temporary direct photo URL");
+assert.equal("storage_path" in ownerPhoto, false);
+assert.equal((await fetch(ownerPhoto.signed_url)).status, 200);
 
 const invalidStamp = await request(`/posts/${postId}/stamps`, {
   token: owner.token,

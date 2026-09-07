@@ -1,9 +1,9 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#174d39">
+    <meta name="theme-color" content="#123e2f">
     <title>Junior Golf Passport | Every Round Tells a Story</title>
     <meta
       name="description"
@@ -18,18 +18,22 @@
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://juniorgolfpassport.com/">
     <meta property="og:image" content="https://juniorgolfpassport.com/assets/junior-golf-hero.jpg">
-    <meta property="og:image:alt" content="A junior golfer and parent walking together on a golf course.">
+    <meta
+      property="og:image:alt"
+      content="A junior golfer and parent walking together on a golf course."
+    >
     <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/home.css?v=ux-20260907">
   </head>
-  <body class="home-page">
+  <body class="home-page vh-page">
     <a class="home-skip-link" href="#main-content">Skip to main content</a>
 
-    <header class="site-header home-header">
+    <header class="site-header home-header vh-header">
       <a class="brand" href="/" aria-label="Junior Golf Passport home" aria-current="page">
         <span class="brand-mark" aria-hidden="true">JGP</span>
         <span>Junior Golf Passport</span>
       </a>
-      <nav class="home-nav" aria-label="Primary">
+      <nav class="home-nav vh-nav" aria-label="Primary">
         <a class="home-nav-link" href="#how-it-works">How it works</a>
         <a class="home-nav-link" href="/golfers/">Explore</a>
         <a class="home-sign-in" href="/account/">Sign in</a>
@@ -37,209 +41,115 @@
     </header>
 
     <main id="main-content">
-      <section class="hero home-hero" aria-labelledby="home-title">
+      <section class="vh-hero" aria-labelledby="home-title">
         <img
-          class="hero-image"
+          class="vh-hero-image"
           src="/assets/junior-golf-hero.jpg"
           width="1737"
           height="906"
           alt="A junior golfer and parent walking a sunlit fairway together."
+          decoding="async"
           fetchpriority="high"
         >
-        <div class="hero-overlay home-hero-layout">
-          <div class="home-hero-copy">
-            <p class="eyebrow">Every round becomes part of the journey</p>
-            <h1 id="home-title">Golf memories deserve more than a scorecard.</h1>
-            <p class="hero-copy">
-              Turn courses, photos, firsts, and favorite moments into a living
-              passport that grows with your junior golfer.
-            </p>
-            <div class="actions home-hero-actions">
-              <a class="button primary home-primary-action" href="/account/">Sign in to your passport</a>
-              <a class="home-inline-link" href="/golfers/">Explore a passport <span aria-hidden="true">→</span></a>
+        <div class="vh-hero-grid">
+          <div class="vh-hero-copy">
+            <p class="vh-eyebrow">Every round tells a story</p>
+            <h1 id="home-title">Keep the journey,<br>not just the score.</h1>
+            <p>Save courses, photos, and firsts in a living passport made for junior golfers.</p>
+            <div class="vh-hero-actions">
+              <a class="vh-button vh-button-gold" href="/account/">Open your passport</a>
+              <a class="vh-text-link" href="/golfers/">See an example <span aria-hidden="true"
+                >→</span></a>
             </div>
-            <p class="home-privacy-note">
-              <span aria-hidden="true">●</span>
-              New passports start private. Your family chooses what to share.
-            </p>
+            <span class="vh-private"><span aria-hidden="true">✓</span> Private by default</span>
           </div>
 
-          <aside class="home-passport-preview" aria-label="Example golf passport memory">
-            <div class="home-preview-topline">
-              <span class="home-preview-mark" aria-hidden="true">JGP</span>
-              <div>
-                <strong>My golf journey</strong>
-                <span>Passport snapshot</span>
-              </div>
-              <span class="home-preview-state" aria-label="Texas">TX</span>
+          <aside class="vh-passport" aria-label="Example Junior Golf Passport memory">
+            <div class="vh-passport-top">
+              <span class="vh-passport-logo" aria-hidden="true">JGP</span>
+              <span><strong>Golf passport</strong><small>Journey snapshot</small></span>
+              <b>BC</b>
             </div>
-            <div class="home-preview-photo">
-              <img
-                src="/assets/junior-golf-hero.jpg"
-                width="1737"
-                height="906"
-                alt="A saved golf memory on the fairway."
-              >
-              <span class="home-preview-stamp">First birdie</span>
+            <div
+              class="vh-passport-photo"
+              role="img"
+              aria-label="A saved golf memory on a mountain course"
+            >
+              <span>First birdie</span>
             </div>
-            <div class="home-preview-story">
-              <span>Favorite round</span>
-              <strong>A day we will always remember</strong>
-              <p>One photo, one story, and one more course added to the journey.</p>
+            <div class="vh-passport-memory">
+              <span>Furry Creek</span>
+              <strong>First international round</strong>
             </div>
-            <div class="home-preview-stats" aria-label="Example passport totals">
+            <div class="vh-passport-stats" aria-label="Example passport totals">
               <span><strong>14</strong> courses</span>
-              <span><strong>5</strong> states</span>
+              <span><strong>5</strong> regions</span>
               <span><strong>9</strong> memories</span>
             </div>
           </aside>
         </div>
-        <a class="home-scroll-cue" href="#how-it-works">
-          See how it works
-          <span aria-hidden="true">↓</span>
-        </a>
       </section>
 
-      <section class="home-journey-strip" aria-label="What a golf passport collects">
-        <div><span>01</span><strong>Play</strong><small>A course worth remembering</small></div>
-        <div><span>02</span><strong>Capture</strong><small>Photos and the real story</small></div>
-        <div><span>03</span><strong>Collect</strong><small>States, firsts, and milestones</small></div>
-        <div><span>04</span><strong>Look back</strong><small>A journey that keeps growing</small></div>
-      </section>
+      <section class="vh-showcase" aria-labelledby="showcase-title">
+        <header class="vh-section-heading">
+          <span>One growing keepsake</span>
+          <h2 id="showcase-title">Built for the moments between the scores.</h2>
+        </header>
 
-      <section class="home-story-section" id="how-it-works">
-        <div class="home-section-heading">
-          <p class="eyebrow">From tee time to keepsake</p>
-          <h2>Save the part of the round that mattered.</h2>
-          <p>
-            A Junior Golf Passport brings the map, the memory, and the milestone
-            together, so every new course adds to one easy-to-follow story.
-          </p>
-        </div>
-
-        <div class="home-story-layout">
-          <div class="home-story-visual" aria-hidden="true">
-            <div class="home-map-card">
-              <div class="home-map-heading">
-                <span>Your course map</span>
-                <strong>5 states explored</strong>
-              </div>
-              <div class="home-map-shape">
-                <span class="home-map-pin pin-one"></span>
-                <span class="home-map-pin pin-two"></span>
-                <span class="home-map-pin pin-three"></span>
-                <span class="home-map-route"></span>
-                <span class="home-map-label label-one">TX</span>
-                <span class="home-map-label label-two">MS</span>
-                <span class="home-map-label label-three">BC</span>
-              </div>
-              <div class="home-map-footer">
-                <span>Latest stamp</span>
-                <strong>Furry Creek · British Columbia</strong>
-              </div>
+        <div class="vh-bento">
+          <article class="vh-bento-map">
+            <div><span>Course map</span><strong>Every new stop, pinned.</strong></div>
+            <div class="vh-map" aria-hidden="true">
+              <i class="vh-map-land"></i>
+              <i class="vh-map-route"></i>
+              <i class="vh-pin vh-pin-one"></i>
+              <i class="vh-pin vh-pin-two"></i>
+              <i class="vh-pin vh-pin-three"></i>
+              <b class="vh-label vh-label-one">TX</b>
+              <b class="vh-label vh-label-two">MS</b>
+              <b class="vh-label vh-label-three">BC</b>
             </div>
-            <div class="home-floating-stamp">New<br>course</div>
-          </div>
-
-          <ol class="home-step-list">
-            <li>
-              <span class="home-step-number">1</span>
-              <div>
-                <h3>Add the day in a few details.</h3>
-                <p>Choose the course and date, add a quick note, and pick the photos you want to keep.</p>
-              </div>
-            </li>
-            <li>
-              <span class="home-step-number">2</span>
-              <div>
-                <h3>Turn the round into a memory.</h3>
-                <p>Write it yourself or use AI to help shape your notes. You review the finished story before saving.</p>
-              </div>
-            </li>
-            <li>
-              <span class="home-step-number">3</span>
-              <div>
-                <h3>Watch the passport grow.</h3>
-                <p>Courses fill the map while firsts, personal bests, achievements, and goals build the golf resume.</p>
-              </div>
-            </li>
-          </ol>
-        </div>
-      </section>
-
-      <section class="home-moments-section" aria-labelledby="moments-title">
-        <div class="home-section-heading home-section-heading-light">
-          <p class="eyebrow">More than scores</p>
-          <h2 id="moments-title">The moments they will want to remember.</h2>
-          <p>
-            Some days end with a trophy. Others end with a laugh, a new view,
-            or one shot they cannot stop talking about. They all belong in the story.
-          </p>
-        </div>
-        <div class="home-moment-grid">
-          <article class="home-moment-card moment-birdie">
-            <span class="home-moment-badge">01</span>
-            <div><p>Milestone</p><h3>First birdie</h3><span>The shot that changed the whole ride home.</span></div>
           </article>
-          <article class="home-moment-card moment-course">
-            <span class="home-moment-badge">BC</span>
-            <div><p>New place</p><h3>A course with a view</h3><span>Every pin becomes part of the map.</span></div>
+          <article class="vh-bento-photo">
+            <span>Photo stories</span>
+            <strong>Keep the day, in their words.</strong>
           </article>
-          <article class="home-moment-card moment-family">
-            <span class="home-moment-badge">18</span>
-            <div><p>Favorite day</p><h3>The round you shared</h3><span>Because who was there matters, too.</span></div>
+          <article class="vh-bento-milestone">
+            <span class="vh-birdie-stamp" aria-hidden="true">01</span>
+            <div><span>Milestones</span><strong>Firsts, goals, and wins.</strong></div>
           </article>
         </div>
       </section>
 
-      <section class="home-trust-section" aria-labelledby="trust-title">
-        <div class="home-trust-intro">
-          <span class="home-lock-mark" aria-hidden="true">✓</span>
-          <p class="eyebrow">Shared on your terms</p>
-          <h2 id="trust-title">Private first. Ready when you are.</h2>
-          <p>
-            A family should be able to build the story before deciding who gets
-            to see it. That choice stays clear at every step.
-          </p>
-        </div>
-        <div class="home-trust-list">
-          <article>
-            <span aria-hidden="true">01</span>
-            <div><h3>Start privately</h3><p>Every new golfer passport begins as a private space.</p></div>
-          </article>
-          <article>
-            <span aria-hidden="true">02</span>
-            <div><h3>Review before sharing</h3><p>Memories can stay drafts while your family finishes the story.</p></div>
-          </article>
-          <article>
-            <span aria-hidden="true">03</span>
-            <div><h3>Choose the audience</h3><p>Keep it private, share a link, or make a passport public when you choose.</p></div>
-          </article>
-        </div>
+      <section class="vh-steps" id="how-it-works" aria-labelledby="steps-title">
+        <header class="vh-section-heading">
+          <span>Simple from the first swing</span>
+          <h2 id="steps-title">From tee time to keepsake.</h2>
+        </header>
+        <ol>
+          <li><span>01</span><strong>Play</strong><small>A course worth remembering.</small></li>
+          <li><span>02</span><strong>Add</strong><small>A photo and a quick note.</small></li>
+          <li><span>03</span><strong>Remember</strong><small>Watch the passport grow.</small></li>
+        </ol>
       </section>
 
-      <section class="home-final-cta" aria-labelledby="home-cta-title">
+      <section class="vh-cta" aria-labelledby="cta-title">
         <div>
-          <p class="eyebrow">The next memory starts on the first tee</p>
-          <h2 id="home-cta-title">Ready to open your passport?</h2>
-          <p>Sign in and pick up right where the last round left off.</p>
+          <span>Parent managed · Private first · Share when ready</span>
+          <h2 id="cta-title">Your family stays in control.</h2>
         </div>
-        <div class="home-final-actions">
-          <a class="button primary" href="/account/">Sign in to your passport</a>
-          <a href="/golfers/">Or explore a passport <span aria-hidden="true">→</span></a>
-        </div>
+        <a class="vh-button vh-button-gold" href="/account/">Continue your golf journey</a>
       </section>
     </main>
 
-    <footer class="home-footer">
+    <footer class="home-footer vh-footer">
       <div class="home-footer-brand">
         <span class="brand-mark" aria-hidden="true">JGP</span>
         <div><strong>Junior Golf Passport</strong><span>Courses played. Memories kept.</span></div>
       </div>
-      <p>&copy; 2026 Junior Golf Passport. Passport pages are family-managed.</p>
+      <p>&copy; 2026 Junior Golf Passport. Family managed.</p>
       <nav aria-label="Footer">
         <a href="/golfers/">Golfers</a>
-        <a href="/#how-it-works">How it works</a>
         <a href="/privacy/">Privacy</a>
         <a href="/terms/">Terms</a>
         <a href="/support/">Support</a>

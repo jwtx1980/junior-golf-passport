@@ -64,11 +64,16 @@ Deno.test("photo response exposes a media URL without a storage path", () => {
   const result = safePhoto({
     id: "photo-id",
     storage_path: "golfer/private/original.jpg",
+    signed_url: "https://storage.example.test/signed/photo.jpg?token=temporary",
     uploaded_by: "private-user",
     caption: "After the round",
     post_id: "post-id",
   }, "https://example.test/passport-api");
   assertEquals(result.image_url, "https://example.test/passport-api/media/photos/photo-id");
+  assertEquals(
+    result.signed_url,
+    "https://storage.example.test/signed/photo.jpg?token=temporary",
+  );
   assertFalse("storage_path" in result);
   assertFalse("uploaded_by" in result);
 });
