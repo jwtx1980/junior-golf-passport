@@ -10,3 +10,7 @@ where verification_source = 'google_places'
 update storage.buckets
 set public = false
 where id = 'course-photos';
+
+-- Bucket privacy alone does not override an existing permissive storage policy.
+-- Remove the anonymous read policy created when these photos were public.
+drop policy if exists "Public can read course photos" on storage.objects;
