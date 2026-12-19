@@ -47,7 +47,10 @@ jobs:
       - name: Install API test dependencies
         run: npm ci
       - name: Start isolated Supabase stack
-        run: supabase start
+        # Start the function only once, with the host-reachable API base below.
+        # Otherwise the default runtime can pass the readiness probe first and
+        # return media URLs for Docker's internal "kong" hostname.
+        run: supabase start --exclude edge-runtime
       - name: Start and test the Edge Function
         shell: bash
         run: |

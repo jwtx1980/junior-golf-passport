@@ -62,6 +62,7 @@ let owner;
 let outsider;
 let golferId;
 let photoStoragePath;
+let rangeStoragePath;
 const profilePhotoStoragePaths = [];
 const courseIds = new Set();
 const courseSourcePlaceIds = new Set();
@@ -526,6 +527,16 @@ const day = await admin.from("range_days").insert({
 }).select("id").single();
 assert.ifError(day.error);
 const dayId = day.data.id;
+rangeStoragePath = `${dayId}/quick_card.png`;
+const rangeImage = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+  "base64"
+);
+assert.ifError((await admin.storage.from("range-days").upload(rangeStoragePath, rangeImage, {
+  contentType: "image/png"
+})).error);
+assert.ifError((await admin.from("range_days").update({ media: ["quick_card.png"] }).eq("id", dayId)).error);
+assert((await outsider.client.storage.from("range-days").download(rangeStoragePath)).error);
 const dayLinks = `/range-days/${dayId}/links`;
 const openDay = (body, token) => request("/range-days/review", { method: "POST", body, token });
 const newLink = token => request(dayLinks, { method: "POST", token, body: { label: "Coach" } });
@@ -550,6 +561,9 @@ assert.equal((await request(`/passports/share/${reviewToken}`)).status, 404);
 const guestReview = await openDay({ token: reviewToken });
 assert.equal(guestReview.body.report.practice, "Test session");
 assert.deepEqual(Object.keys(guestReview.body).sort(), ["lifetime", "media", "report"]);
+const card = await fetch(guestReview.body.media["quick_card.png"]);
+assert.equal(card.status, 200);
+assert.deepEqual(Buffer.from(await card.arrayBuffer()), rangeImage);
 const editorReview = await openDay({ id: dayId }, owner.token);
 assert.equal(editorReview.body.links[0].id, rangeLink.body.link.id);
 assert.equal("token_hash" in editorReview.body.links[0], false);
@@ -564,6 +578,7 @@ assert.equal((await openDay({ token: expired.body.token })).status, 404);
 
 console.log("API integration contract passed.");
 } finally {
+  if (rangeStoragePath) await admin.storage.from("range-days").remove([rangeStoragePath]);
   if (photoStoragePath) {
     await admin.storage.from("passport-photos").remove([photoStoragePath]);
   }
