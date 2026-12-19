@@ -32,6 +32,8 @@ const tables = [
   "passport_share_tokens",
   "range_days",
   "range_links",
+  "saved_shares",
+  "course_photo_usage",
 ];
 const manifest = {
   format_version: 2,

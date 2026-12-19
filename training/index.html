@@ -12,11 +12,13 @@
   <script src="/config.js" defer></script>
   <script src="/assets/vendor/supabase.js" defer></script>
   <script src="/assets/vendor/supabase-global.js" defer></script>
-  <script src="training.js" type="module"></script>
+  <script src="/saved.js" defer></script>
+  <script src="training.js?v=journey-2" type="module"></script>
 </head>
 <body>
   <header class="shell mast">
     <a class="brand" href="/"><span class="brand-mark">JGP</span> Junior Golf Passport</a>
+    <button class="button secondary" id="save-shared" hidden>Save link</button>
     <button class="button primary" id="manage" hidden>Share session</button>
     <span class="private" id="private" hidden>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0110 0v3"/></svg>

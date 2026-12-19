@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" font-family="Arial,sans-serif" font-weight="900" text-anchor="middle">
+<title>Practice</title>
+<circle cx="60" cy="60" r="57" fill="#153d32" stroke="#fff9df" stroke-width="5"/>
+<circle cx="60" cy="60" r="49" fill="#ffdc74" stroke="#fff5d6" stroke-width="2"/>
+<path d="M13 71Q60 46 107 71Q95 110 60 109Q24 110 13 71" fill="#6aab68"/>
+<g stroke="#163c32" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"><path d="M46 47Q23 42 24 61l17-1 15 18 1 12q23-1 14-24" fill="#47b6cf"/><path d="M40 57Q51 22 95 17Q93 59 60 73Z" fill="#fffbee"/><path d="M73 23Q84 16 95 17L91 39Z" fill="#47b6cf"/><circle cx="69" cy="44" r="9" fill="#69cee0"/><path d="M35 62L22 79 48 73Z" fill="#ffc946"/></g>
+<path d="M7 70Q60 76 113 70L108 96Q60 104 12 96Z" fill="#134333" stroke="#fff8da" stroke-width="3"/>
+<text x="60" y="90" font-size="13" textLength="82.8" lengthAdjust="spacingAndGlyphs" fill="#fff8da">PRACTICE</text>
+</svg>

@@ -23,137 +23,58 @@
       content="A junior golfer and parent walking together on a golf course."
     >
     <link rel="stylesheet" href="/styles.css">
-    <link rel="stylesheet" href="/home.css?v=ux-20260907">
+    <link rel="stylesheet" href="/home.css?v=journey-1">
   </head>
-  <body class="home-page vh-page">
-    <a class="home-skip-link" href="#main-content">Skip to main content</a>
-
-    <header class="site-header home-header vh-header">
-      <a class="brand" href="/" aria-label="Junior Golf Passport home" aria-current="page">
-        <span class="brand-mark" aria-hidden="true">JGP</span>
-        <span>Junior Golf Passport</span>
-      </a>
-      <nav class="home-nav vh-nav" aria-label="Primary">
-        <a class="home-nav-link" href="#how-it-works">How it works</a>
-        <a class="home-nav-link" href="/golfers/">Explore</a>
-        <a class="home-sign-in" href="/account/">Sign in</a>
-      </nav>
+  <body class="welcome">
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="row bar">
+      <a class="brand" href="/?home=1"><span class="brand-mark">JGP</span>Junior Golf Passport</a>
+      <a class="signin" id="enter" href="/account/?open=1">Sign in →</a>
     </header>
-
-    <main id="main-content">
-      <section class="vh-hero" aria-labelledby="home-title">
-        <img
-          class="vh-hero-image"
-          src="/assets/junior-golf-hero.jpg"
-          width="1737"
-          height="906"
-          alt="A junior golfer and parent walking a sunlit fairway together."
-          decoding="async"
-          fetchpriority="high"
-        >
-        <div class="vh-hero-grid">
-          <div class="vh-hero-copy">
-            <p class="vh-eyebrow">Every round tells a story</p>
-            <h1 id="home-title">Keep the journey,<br>not just the score.</h1>
-            <p>Save courses, photos, and firsts in a living passport made for junior golfers.</p>
-            <div class="vh-hero-actions">
-              <a class="vh-button vh-button-gold" href="/account/">Open your passport</a>
-              <a class="vh-text-link" href="/golfers/">See an example <span aria-hidden="true"
-                >→</span></a>
+    <main id="main">
+      <section class="hero">
+        <img src="/assets/junior-golf-hero.jpg" alt="A young golfer on the tee with a parent at sunset" width="1737" height="906" fetchpriority="high">
+        <div class="row">
+          <div class="copy">
+            <p class="overline">A family golf scrapbook</p>
+            <h1>Every course.<br><em>Every first.</em></h1>
+            <p>Collect the places you play, the people you play with and the lessons you take home.</p>
+            <div class="actions">
+              <a class="gold" href="/account/?mode=create" id="start">Start a passport</a>
+              <a href="/sample/">See an example →</a>
             </div>
-            <span class="vh-private"><span aria-hidden="true">✓</span> Private by default</span>
           </div>
-
-          <aside class="vh-passport" aria-label="Example Junior Golf Passport memory">
-            <div class="vh-passport-top">
-              <span class="vh-passport-logo" aria-hidden="true">JGP</span>
-              <span><strong>Golf passport</strong><small>Journey snapshot</small></span>
-              <b>BC</b>
-            </div>
-            <div
-              class="vh-passport-photo"
-              role="img"
-              aria-label="A saved golf memory on a mountain course"
-            >
-              <span>First birdie</span>
-            </div>
-            <div class="vh-passport-memory">
-              <span>Furry Creek</span>
-              <strong>First international round</strong>
-            </div>
-            <div class="vh-passport-stats" aria-label="Example passport totals">
-              <span><strong>14</strong> courses</span>
-              <span><strong>5</strong> regions</span>
-              <span><strong>9</strong> memories</span>
-            </div>
-          </aside>
         </div>
       </section>
-
-      <section class="vh-showcase" aria-labelledby="showcase-title">
-        <header class="vh-section-heading">
-          <span>One growing keepsake</span>
-          <h2 id="showcase-title">Built for the moments between the scores.</h2>
-        </header>
-
-        <div class="vh-bento">
-          <article class="vh-bento-map">
-            <div><span>Course map</span><strong>Every new stop, pinned.</strong></div>
-            <div class="vh-map" aria-hidden="true">
-              <i class="vh-map-land"></i>
-              <i class="vh-map-route"></i>
-              <i class="vh-pin vh-pin-one"></i>
-              <i class="vh-pin vh-pin-two"></i>
-              <i class="vh-pin vh-pin-three"></i>
-              <b class="vh-label vh-label-one">TX</b>
-              <b class="vh-label vh-label-two">MS</b>
-              <b class="vh-label vh-label-three">BC</b>
-            </div>
-          </article>
-          <article class="vh-bento-photo">
-            <span>Photo stories</span>
-            <strong>Keep the day, in their words.</strong>
-          </article>
-          <article class="vh-bento-milestone">
-            <span class="vh-birdie-stamp" aria-hidden="true">01</span>
-            <div><span>Milestones</span><strong>Firsts, goals, and wins.</strong></div>
-          </article>
-        </div>
-      </section>
-
-      <section class="vh-steps" id="how-it-works" aria-labelledby="steps-title">
-        <header class="vh-section-heading">
-          <span>Simple from the first swing</span>
-          <h2 id="steps-title">From tee time to keepsake.</h2>
-        </header>
-        <ol>
-          <li><span>01</span><strong>Play</strong><small>A course worth remembering.</small></li>
-          <li><span>02</span><strong>Add</strong><small>A photo and a quick note.</small></li>
-          <li><span>03</span><strong>Remember</strong><small>Watch the passport grow.</small></li>
-        </ol>
-      </section>
-
-      <section class="vh-cta" aria-labelledby="cta-title">
+      <p class="privacy">Private by default <span>·</span> Parents choose what to share</p>
+      <section class="row tour">
+        <div class="atlas"><img src="/assets/course-map.svg" alt="Sample United States course map with five states stamped" width="1000" height="720" loading="lazy"></div>
         <div>
-          <span>Parent managed · Private first · Share when ready</span>
-          <h2 id="cta-title">Your family stays in control.</h2>
+          <p class="overline">The course collection</p>
+          <h2>A stamp for every stop.</h2>
+          <p>Save a course, add a photo and tell the story in your golfer’s words. Tap a pin to revisit the first round there, or the afternoon they finally cleared the creek.</p>
+          <a href="/sample/#courses">Explore the sample map →</a>
         </div>
-        <a class="vh-button vh-button-gold" href="/account/">Continue your golf journey</a>
+      </section>
+      <section class="row tour reverse">
+        <div class="badges">
+          <img src="/assets/stamps/first-birdie.svg" alt="First birdie">
+          <img src="/assets/stamps/splash.svg" alt="Splash club">
+          <img src="/assets/stamps/personal-best.svg" alt="Personal best">
+        </div>
+        <div>
+          <p class="overline">From practice to play</p>
+          <h2>Remember how it clicked.</h2>
+          <p>Keep a lesson beside the round where it paid off. Share a range session with a coach or send the family a link to the scrapbook.</p>
+          <a href="/sample/#practice">See a practice story →</a>
+        </div>
       </section>
     </main>
-
-    <footer class="home-footer vh-footer">
-      <div class="home-footer-brand">
-        <span class="brand-mark" aria-hidden="true">JGP</span>
-        <div><strong>Junior Golf Passport</strong><span>Courses played. Memories kept.</span></div>
-      </div>
-      <p>&copy; 2026 Junior Golf Passport. Family managed.</p>
-      <nav aria-label="Footer">
-        <a href="/golfers/">Golfers</a>
-        <a href="/privacy/">Privacy</a>
-        <a href="/terms/">Terms</a>
-        <a href="/support/">Support</a>
-      </nav>
+    <footer class="row bar">
+      <strong>© 2026 Junior Golf Passport</strong>
+      <nav aria-label="Footer"><a href="/golfers/">Public passports</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a href="/support/">Support</a></nav>
     </footer>
+    <script src="/config.js"></script>
+    <script src="/welcome.js"></script>
   </body>
 </html>

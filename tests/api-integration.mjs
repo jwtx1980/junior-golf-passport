@@ -557,6 +557,40 @@ assert.equal((await owner.client.from("range_links").select("*")).error.code, "4
 const rangeLink = await newLink(owner.token);
 assert.equal(rangeLink.status, 201);
 const reviewToken = rangeLink.body.token;
+const preview = await request(profilePath + "?preview=1", { token: owner.token });
+assert.equal(preview.status, 200);
+assert.equal(preview.body.owner, false);
+assert.equal(preview.body.posts.length, 0);
+assert.equal("range_days" in preview.body, false);
+assert.equal((await request(`/posts/${postId}/course-photo`, {
+  method: "POST", body: { share: passportToken }
+})).status, 404);
+assert.equal((await request("/saved")).status, 401);
+assert.equal((await outsider.client.from("saved_shares").select("*")).error.code, "42501");
+for (const [kind, token] of [["range", reviewToken], ["passport", passportToken], ["passport", passportToken]]) {
+  const saved = await request("/saved", { method: "POST", token: outsider.token, body: { kind, token } });
+  assert.equal(saved.status, 200);
+}
+const received = await request("/saved", { token: outsider.token });
+assert.equal(received.status, 200);
+assert.equal(received.body.saved.length, 2);
+assert.equal(JSON.stringify(received.body).includes(passportToken), false);
+const savedDay = received.body.saved.find(item => item.kind === "range").id;
+const savedPassport = received.body.saved.find(item => item.kind === "passport").id;
+const savedPath = "/saved/" + savedPassport;
+assert.equal((await request(savedPath, { token: owner.token })).status, 404);
+const savedView = (await request(savedPath, { token: outsider.token })).body;
+assert.equal(savedView.owner, false);
+assert.equal("range_days" in savedView, false);
+assert.equal(savedView.posts.length, 0);
+assert.equal((await openDay({ saved: savedPassport }, outsider.token)).status, 404);
+assert.equal((await openDay({ saved: savedDay }, owner.token)).status, 404);
+assert.equal((await openDay({ saved: savedDay }, outsider.token)).body.report.practice, "Test session");
+assert.equal((await request(`/passports/${golferId}/share-tokens/${linkedPassport.body.share.id}/revoke`, {
+  method: "POST", token: owner.token
+})).status, 200);
+assert.equal((await request(savedPath, { token: outsider.token })).status, 404);
+assert.equal((await request(savedPath, { method: "DELETE", token: outsider.token })).status, 200);
 assert.equal((await request(`/passports/share/${reviewToken}`)).status, 404);
 const guestReview = await openDay({ token: reviewToken });
 assert.equal(guestReview.body.report.practice, "Test session");
@@ -571,6 +605,8 @@ const revoke = token => request(`${dayLinks}/${rangeLink.body.link.id}/revoke`, 
 assert.equal((await revoke(outsider.token)).status, 403);
 assert.equal((await revoke(owner.token)).status, 200);
 assert.equal((await openDay({ token: reviewToken })).status, 404);
+assert.equal((await openDay({ saved: savedDay }, outsider.token)).status, 404);
+assert.deepEqual((await request("/saved", { token: outsider.token })).body.saved, []);
 const expired = await newLink(owner.token);
 assert.ifError((await admin.from("range_links").update({ expires_at: "2020-01-01" })
   .eq("id", expired.body.link.id)).error);

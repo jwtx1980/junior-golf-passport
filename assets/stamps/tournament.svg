@@ -1,26 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80" role="img" aria-labelledby="title">
-  <title id="title">Tournament stamp</title>
-  <defs>
-    <filter id="rough-tournament">
-      <feTurbulence type="fractalNoise" baseFrequency="0.88" numOctaves="2" seed="109" result="noise"/>
-      <feDisplacementMap in="SourceGraphic" in2="noise" scale="0.7"/>
-    </filter>
-    <style>
-      .ink{fill:none;stroke:#1d3142;stroke-linecap:round;stroke-linejoin:round}
-      .fill{fill:#1d3142}
-      .text{fill:#1d3142;font-family:Inter,Arial,sans-serif;font-size:6px;font-weight:900;letter-spacing:.8px}
-    </style>
-  </defs>
-  <g filter="url(#rough-tournament)" opacity=".93">
-    <circle class="ink" cx="40" cy="40" r="35" stroke-width="3.2"/>
-    <circle class="ink" cx="40" cy="40" r="29" stroke-width="1.5" stroke-dasharray="3 3"/>
-    <path class="ink" d="M31 25h18v9c0 7-4 12-9 12s-9-5-9-12z" stroke-width="2.3"/>
-    <path class="ink" d="M31 30h-7c0 7 3 11 9 11M49 30h7c0 7-3 11-9 11" stroke-width="2.1"/>
-    <path class="ink" d="M40 46v8M32 54h16M28 59h24" stroke-width="2.3"/>
-    <path class="ink" d="M40 29l2.2 4.5 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5-3.6-3.5 5-.7z" stroke-width="1.5"/>
-    <text class="text" x="40" y="18" text-anchor="middle">EVENT</text>
-    <text class="text" x="40" y="68" text-anchor="middle">TOURNAMENT</text>
-    <circle class="fill" cx="19" cy="45" r=".9" opacity=".36"/>
-    <circle class="fill" cx="61" cy="47" r=".9" opacity=".36"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" font-family="Arial,sans-serif" font-weight="900" text-anchor="middle">
+<title>Tournament</title>
+<circle cx="60" cy="60" r="57" fill="#153d32" stroke="#fff9df" stroke-width="5"/>
+<circle cx="60" cy="60" r="49" fill="#f6b4ad" stroke="#fff5d6" stroke-width="2"/>
+<path d="M13 71Q60 46 107 71Q95 110 60 109Q24 110 13 71" fill="#6aab68"/>
+<g stroke="#163c32" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"><path d="M41 29H22Q18 54 50 54M78 29H99Q102 54 70 54" fill="none"/><path d="M37 20H83Q84 52 65 56V65L80 69V77H40V69L55 65V56Q36 52 37 20Z" fill="#fbc348"/><path d="M60 24l5 10 11 1-8 7 2 11-10-6-10 6 2-11-8-7 11-1Z" fill="#fffbea" stroke-width="2"/></g>
+<path d="M7 70Q60 76 113 70L108 96Q60 104 12 96Z" fill="#134333" stroke="#fff8da" stroke-width="3"/>
+<text x="60" y="90" font-size="13" textLength="88" lengthAdjust="spacingAndGlyphs" fill="#fff8da">TOURNAMENT</text>
 </svg>

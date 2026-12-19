@@ -12,12 +12,13 @@ const day = value => new Date(value).toLocaleDateString("en-US", { month: "short
 const config = window.JGP_CONFIG;
 const token = new URLSearchParams(location.hash.slice(1)).get("review");
 const id = new URLSearchParams(location.search).get("session");
-const guest = token !== null;
+const saved = token === null && new URLSearchParams(location.search).get("saved");
+const guest = token !== null || Boolean(saved);
 let auth;
 
 async function api(path, body) {
   const headers = { "Content-Type": "application/json" };
-  if (!guest) {
+  if (!guest || saved) {
     const { data } = await auth.auth.getSession();
     if (!data.session) throw new Error("Sign in to manage this range day.");
     headers.Authorization = "Bearer " + data.session.access_token;
@@ -40,7 +41,7 @@ let media, refreshAt = 0, pending;
 function load() {
   if (!pending) {
     const start = Date.now();
-    pending = api("review", guest ? { token } : { id }).then(data => {
+    pending = api("review", saved ? { saved } : guest ? { token } : { id }).then(data => {
       media = data.media;
       refreshAt = start + (data.lifetime - 60) * 1000;
       return data;
@@ -300,7 +301,7 @@ function yardage(report) {
 
 async function openReview() {
   if (!guest && !id) throw new Error("Open the complete link from the golfer’s family to view a range day.");
-  if (!guest) {
+  if (!guest || saved) {
     auth = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey);
     auth.auth.onAuthStateChange(event => {
       if (event === "SIGNED_OUT") location.reload();
@@ -308,7 +309,19 @@ async function openReview() {
   }
   const { report, links } = await load();
   const { session, coaching, shots, clubs } = report;
-  if (guest) $("private").hidden = false;
+  if (guest) {
+    $("private").hidden = false;
+    if (token && window.supabase) {
+      const client = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey, {
+        auth: { detectSessionInUrl: false }
+      });
+      client.auth.getSession().then(({data}) => {
+        if (!data.session) return;
+        $("private").hidden = true;
+        window.JgpSaved.enable($("save-shared"),data.session,"range",token);
+      }).catch(() => {});
+    }
+  }
   else sharing(links);
   $("date").dateTime = session.date;
   $("date").textContent = day(session.date + "T12:00:00");

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" font-family="Arial,sans-serif" font-weight="900" text-anchor="middle">
+<title>Rough day</title>
+<circle cx="60" cy="60" r="57" fill="#153d32" stroke="#fff9df" stroke-width="5"/>
+<circle cx="60" cy="60" r="49" fill="#bbdfa3" stroke="#fff5d6" stroke-width="2"/>
+<path d="M13 71Q60 46 107 71Q95 110 60 109Q24 110 13 71" fill="#6aab68"/>
+<g stroke="#163c32" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"><path d="M27 78V51Q8 31 31 26L43 30Q60 16 77 30Q107 17 93 51V78Z" fill="#c38a5d"/><ellipse cx="60" cy="57" rx="22" ry="18" fill="#ffe8c4"/><path d="M49 55H71V69H49ZM60 56v13" fill="white"/><path d="M45 39v1m30-1v1M51 46Q60 41 69 46Q60 61 51 46" fill="#113730"/></g>
+<path d="M7 70Q60 76 113 70L108 96Q60 104 12 96Z" fill="#134333" stroke="#fff8da" stroke-width="3"/>
+<text x="60" y="90" font-size="13" textLength="82.8" lengthAdjust="spacingAndGlyphs" fill="#fff8da">ROUGH DAY</text>
+</svg>

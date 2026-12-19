@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" font-family="Arial,sans-serif" font-weight="900" text-anchor="middle">
+<title>Broke 70</title>
+<circle cx="60" cy="60" r="57" fill="#153d32" stroke="#fff9df" stroke-width="5"/>
+<circle cx="60" cy="60" r="49" fill="#ffcc72" stroke="#fff5d6" stroke-width="2"/>
+<path d="M13 71Q60 46 107 71Q95 110 60 109Q24 110 13 71" fill="#6aab68"/>
+<g stroke="#163c32" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"><path d="M16 50L34 45 29 20 48 29 59 12 71 31 95 18 89 42 107 54 81 60 77 80H35Z" fill="#fff3d4"/><text stroke="none" font-size="34" x="60" y="58" fill="#133c34">70</text></g>
+<path d="M7 70Q60 76 113 70L108 96Q60 104 12 96Z" fill="#134333" stroke="#fff8da" stroke-width="3"/>
+<text x="60" y="90" font-size="13" textLength="73.6" lengthAdjust="spacingAndGlyphs" fill="#fff8da">BROKE 70</text>
+</svg>

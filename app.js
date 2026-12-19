@@ -108,7 +108,9 @@
   var PHOTO_JPEG_QUALITY = 0.82;
   var PROFILE_PHOTO_MAX_DIMENSION = 800;
   var PROFILE_PHOTO_JPEG_QUALITY = 0.78;
-  var PROFILE_PHOTO_CACHE_MAX_AGE_MS = 45 * 60 * 1000;
+  var params = new URLSearchParams(location.search);
+  var previewMode = params.get("preview") === "1";
+  var visitorMode = previewMode || params.has("share") || params.has("saved") || Boolean(window.JGP_SAMPLE);
   var PASSPORT_LOAD_TIMEOUT_MS = 15000;
   var PHOTO_LOAD_TIMEOUT_MS = 20000;
 
@@ -171,7 +173,7 @@
     quick.saveReview.setAttribute("aria-busy", busy ? "true" : "false");
     quick.saveReview.textContent = busy
       ? "Saving..."
-      : (profileState.editingEntry ? "Save Changes" : "Save Memory");
+      : (quick.reviewPublication.value === "shared" ? "Save & publish" : "Save private draft");
   }
 
   function setPhotoEditStatus(message) {
@@ -217,7 +219,7 @@
 
   function authHeaders() {
     return {
-      Authorization: "Bearer " + profileState.session.access_token,
+      ...(profileState.session ? {Authorization: "Bearer " + profileState.session.access_token} : {}),
       apikey: config.supabaseAnonKey,
       "Content-Type": "application/json"
     };
@@ -398,31 +400,6 @@
     }
   }
 
-  function profilePhotoCacheKey() {
-    return "jgp_pp_" + (currentPassportSlug() || "kara");
-  }
-
-  function applyProfilePhotoCache() {
-    try {
-      var raw = localStorage.getItem(profilePhotoCacheKey());
-      if (!raw) return;
-      var cached = JSON.parse(raw);
-      if (!cached || !cached.url || !cached.ts) return;
-      if (Date.now() - cached.ts > PROFILE_PHOTO_CACHE_MAX_AGE_MS) return;
-      var el = profileUi.photoButton;
-      if (!el || el.classList.contains("has-image")) return;
-      el.textContent = "";
-      el.style.backgroundImage = 'url("' + String(cached.url).replace(/"/g, "%22") + '")';
-      el.classList.add("has-image");
-    } catch (e) {}
-  }
-
-  function saveProfilePhotoCache(signedUrl) {
-    try {
-      if (!signedUrl || String(signedUrl).indexOf("blob:") === 0) return;
-      localStorage.setItem(profilePhotoCacheKey(), JSON.stringify({ url: signedUrl, ts: Date.now() }));
-    } catch (e) {}
-  }
 
   function recordCourse(record) {
     return record && record.courses ? record.courses : null;
@@ -557,6 +534,24 @@
     return ["memories", "rounds", "achievements", "tournaments"].includes(kind);
   }
 
+  // Restrict fallback images to the current passport and its published stories.
+  function otherVisit(course) {
+    var data = profileState.publicPassport;
+    if (!course.id || !data) return null;
+    for (var post of data.memories) {
+      if (post.courses?.id !== course.id || (!window.JGP_SAMPLE && post.publication_status !== "shared")) continue;
+      var photo = photosForEntry({ kind:"memories", record:post }).find(function (row) { return row.signed_url; });
+      if (photo) return {url:photo.signed_url,date:post.played_on};
+    }
+    return null;
+  }
+
+  function readableDate(value) {
+    if (!value) return "";
+    var date = new Date(String(value).slice(0,10) + "T12:00:00");
+    return isNaN(date.getTime()) ? "" : date.toLocaleDateString("en-US", {month:"short",day:"numeric",year:"numeric"});
+  }
+
   function renderCourseCards(courses, golfer) {
     var grid = document.querySelector(".course-card-grid");
     if (!grid) return;
@@ -576,13 +571,17 @@
 
     grid.innerHTML = visibleCourses.map(function (course) {
       var selected = courseKey(course) === profileState.selectedCourseKey;
+      var visits = courseEntries(course,profileState.publicPassport);
+      var image = course.photo_url || otherVisit(course)?.url;
       return [
         '<article class="' + (selected ? "is-selected" : "") + '">',
-        "<span>" + escapeHtml(stateCode(course)) + "</span>",
+        image ? '<img class="course-thumbnail" loading="lazy" src="' + escapeHtml(image) + '" alt="">' :
+          "<span>" + escapeHtml(stateCode(course)) + "</span>",
         "<div>",
         "<h3>" + escapeHtml(course.name) + "</h3>",
         "<p>" + escapeHtml(coursePlace(course)) + "</p>",
-        '<p class="course-verification">' + escapeHtml(courseVerificationLabel(course)) + "</p>",
+        '<p class="course-verification">' + (visits.length ? visits.length + (visits.length === 1 ? " memory" : " memories") :
+          escapeHtml(courseVerificationLabel(course))) + "</p>",
         '<button class="course-select-button" type="button" data-course-key="' + escapeHtml(courseKey(course)) + '">View Stories</button>',
         "</div>",
         "</article>"
@@ -591,6 +590,8 @@
   }
 
   var STAMP_MAP = {
+    __proto__: null,
+    "course stamp": "course-played", "achievement": "achievement",
     "new state": "new-state",
     "first birdie": "first-birdie",
     "first eagle": "first-eagle",
@@ -601,7 +602,9 @@
     "broke 70": "broke-70",
     "personal best": "personal-best",
     "tournament moment": "tournament",
-    "memorable drive": "memorable-drive"
+    "memorable drive": "memorable-drive",
+    "sand crab": "bunker", "splash club": "splash", "rough day": "gopher", "putt wizard": "putt",
+    "practice lesson": "range", "round played": "round-played", "memory": "memory"
   };
 
   function stampForEntry(entry) {
@@ -642,17 +645,18 @@
 
   function stampLayerHtml(entry, canEdit) {
     return '<div class="post-stamp-layer">' + stampsForEntry(entry).map(function (stamp, index) {
-      var slug = stamp.slug || (stamp.stamp_type === "achievement" ? "achievement" : "course-played");
+      var slug = stamp.slug || STAMP_MAP[String(stamp.label).toLowerCase()] || (stamp.stamp_type === "achievement" ? "achievement" : "course-played");
       var style = "left:" + Number(stamp.x_percent || 0) + "%;top:" + Number(stamp.y_percent || 0) +
         "%;--stamp-scale:" + Number(stamp.scale || 1) + ";--stamp-rotation:" +
         Number(stamp.rotation || 0) + "deg";
       return '<button class="memory-post-stamp' + (canEdit ? " is-draggable" : "") +
-        '" type="button" style="' + style + '" data-stamp-index="' + index +
+        '" type="button"' + (canEdit ? '' : ' disabled') + ' style="' + style + '" data-stamp-index="' + index +
         '" data-post-id="' + escapeHtml(entry.record.id) + '" aria-label="' +
         escapeHtml((canEdit ? "Move " : "") + stamp.label + " stamp") + '">' +
         '<img src="/assets/stamps/' + escapeHtml(slug) +
-        '.svg" alt="" aria-hidden="true" loading="lazy" decoding="async" onerror="this.style.display=\'none\'">' +
-        '<span>' + escapeHtml(stamp.label) + '</span></button>';
+        '.svg?v=2" alt="" aria-hidden="true" loading="lazy" decoding="async" onerror="this.style.display=\'none\'">' +
+        '<span class="' + (/^[A-Z]{2}( passport stamp)?$/.test(stamp.label) ? "stamp-state" : "") + '">' +
+        escapeHtml(stamp.label.replace(/ passport stamp$/, "")) + '</span></button>';
     }).join("") + '</div>';
   }
 
@@ -701,7 +705,9 @@
     var golferName = golfer && golfer.display_name ? escapeHtml(golfer.display_name) : "";
     var courseName = course.name || "";
     var sc = stateCode(course) || "";
-    var entryDate = entry.date ? entry.date.slice(0, 10) : "";
+    var entryDate = readableDate(entry.date);
+    var previous = !heroPhoto && !course.photo_url && record.id !== "finished-preview" ? otherVisit(course) : null;
+    var courseImage = course.photo_url || previous?.url;
     var metaParts = [courseName, sc, entryDate].filter(Boolean).map(escapeHtml).join(" \xb7 ");
 
     // Hero area
@@ -719,15 +725,16 @@
         (canEdit ? '<button class="post-hero-btn" type="button" data-edit-photo="' + escapeHtml(heroPhoto.id) + '">Edit Photo</button>' : '') +
         stampLayerHtml(entry, canEdit) +
         '</div>';
-    } else if (course.photo_url) {
+    } else if (courseImage) {
       heroHtml = '<div class="post-hero">' +
         heroFallback +
-        '<img src="' + escapeHtml(course.photo_url) + '" alt="' + escapeHtml(courseName) + '" loading="lazy" decoding="async">' +
+        '<img src="' + escapeHtml(courseImage) + '" alt="' + escapeHtml(courseName) + '" loading="lazy" decoding="async">' +
         (addPhotoAttr ? '<button class="post-hero-btn post-hero-add"' + addPhotoAttr + ' type="button">+ Add Your Photo</button>' : '') +
         stampLayerHtml(entry, canEdit) +
         '</div>';
     } else {
-      heroHtml = '<div class="post-hero">' +
+      heroHtml = '<div class="post-hero"' + (course.id && !window.JGP_SAMPLE && record.id !== "finished-preview"
+          ? ' data-course-photo="' + escapeHtml(record.id) + '" data-course="' + escapeHtml(course.id) + '"' : '') + '>' +
         heroFallback +
         (addPhotoAttr ? '<button class="post-hero-btn post-hero-add"' + addPhotoAttr + ' type="button">+ Add Photo</button>' : '') +
         stampLayerHtml(entry, canEdit) +
@@ -748,16 +755,20 @@
 
     return '<article class="memory-post" id="post-' + escapeHtml(record.id) + '">' +
       '<header class="post-header">' +
-        '<div class="post-avatar">' + golferInitial + '</div>' +
+        '<div class="post-avatar">' + escapeHtml(golferInitial) + '</div>' +
         '<div class="post-meta">' +
           '<strong>' + golferName + '</strong>' +
           '<span>' + metaParts + '</span>' +
         '</div>' +
       '</header>' +
       heroHtml +
+      (previous ? '<div class="photo-credit">Another visit' +
+        (previous.date ? " · " + escapeHtml(readableDate(previous.date)) : "") + '</div>' : "") +
       '<div class="post-body">' +
         '<h4>' + escapeHtml(entry.title) + '</h4>' +
         (entry.story ? '<p>' + escapeHtml(entry.story) + '</p>' : '') +
+        (record.lesson ? '<a class="story-link" href="#post-' + escapeHtml(record.lesson) + '">View the lesson →</a>' : '') +
+        (record.roundLink ? '<a class="story-link" href="#post-' + escapeHtml(record.roundLink) + '">Where I used it →</a>' : '') +
         (chips.length ? '<div class="post-facts">' + chips.map(function (c) { return '<span>' + c + '</span>'; }).join("") + '</div>' : '') +
         (tags.length ? '<div class="post-tags">' + tags.map(function (t) { return '<span>' + escapeHtml(t) + '</span>'; }).join("") + '</div>' : '') +
       '</div>' +
@@ -801,7 +812,7 @@
         '</div>',
         stateEntries.length
           ? '<p>' + stateEntries.length + ' scrapbook ' + (stateEntries.length === 1 ? "post" : "posts") +
-            ' shown in the feed below.</p>'
+  ' · <a href="#posts">Open scrapbook →</a></p>'
           : '<p class="empty-state">No entries yet for ' + escapeHtml(profileState.selectedState) + ' courses.</p>'
       ].join("");
       return;
@@ -826,7 +837,7 @@
       entries.length
         ? '<div class="course-date-links">' + entries.map(function (entry) {
             return '<a href="#post-' + escapeHtml(entry.record.id) + '">' +
-              escapeHtml((entry.date || "Undated").slice(0, 10)) + '</a>';
+              escapeHtml(readableDate(entry.date) || "Undated") + ' · ' + escapeHtml(entry.title) + '</a>';
           }).join("") + '</div>'
         : '<p class="empty-state">No public story is attached to this course yet. ' + escapeHtml(golferFirstName(golfer)) + "'s private notes can be approved when they are ready.</p>"
     ].join("");
@@ -839,6 +850,7 @@
     renderCourseCards(courses, data.golfer || {});
     renderSelectedCoursePanel(courses, data, data.golfer || {});
     renderPostFeed(data.memories || [], data.golfer || {});
+    window.Journal.filter(profileState);
   }
 
   function updatePassportFilterUrl() {
@@ -944,7 +956,8 @@
       var badge = String(achievement.value || achievement.achievement_type || "A").slice(0, 2).toUpperCase();
       return [
         '<article' + (achievement.post_id ? ' data-post-link="' + escapeHtml(achievement.post_id) + '"' : "") + ">",
-        "<span>" + escapeHtml(badge) + "</span>",
+        '<img class="milestone-art" width="90" height="90" loading="lazy" alt="' + escapeHtml(badge) +
+          '" src="/assets/stamps/' + (STAMP_MAP[String(achievement.title).toLowerCase()] || "achievement") + '.svg">',
         "<strong>" + escapeHtml(achievement.title) + "</strong>",
         "<p>" + escapeHtml(achievement.story || achievement.value || "") + "</p>",
         achievement.post_id ? '<a href="#post-' + escapeHtml(achievement.post_id) + '">View memory</a>' : "",
@@ -986,7 +999,9 @@
       return true;
     });
     if (!filtered.length) {
-      feed.innerHTML = emptyCard("Shared golf memories will appear here after review.");
+      feed.innerHTML = emptyCard(profileState.selectedState || profileState.selectedCourseKey ?
+        "No matching memories yet." : canEditCurrentGolfer() ? "Tap + Add memory to save your first golf story." :
+          "Shared golf memories will appear here after review.");
       return;
     }
     feed.innerHTML = filtered.map(function (record) {
@@ -1087,7 +1102,7 @@
     if (bio && golfer.bio) bio.textContent = golfer.bio;
     setProfilePhotoElement(photo, golfer, profilePhoto);
     setProfilePhotoElement(profileUi.photoModalImage, golfer, profilePhoto);
-    if (profilePhoto && profilePhoto.signed_url) saveProfilePhotoCache(profilePhoto.signed_url);
+    if (meta && !golfer.headline) meta.textContent = "";
     if (profileUi.photoButton && golfer.display_name) {
       profileUi.photoButton.setAttribute("aria-label", "View " + golfer.display_name + " profile");
     }
@@ -1199,9 +1214,10 @@
   }
 
   function canEditCurrentGolfer() {
-    if (!profileState.me || !profileState.me.profile) return false;
+    if (visitorMode || !profileState.me || !profileState.me.profile) return false;
     if (profileState.me.profile.role === "admin") return Boolean(profileState.editableGolfer);
-    return Boolean(currentGolferRow());
+    var row = currentGolferRow();
+    return Boolean(row && ["owner","editor"].includes(row.member_role));
   }
 
   function renderEditControls() {
@@ -1209,7 +1225,7 @@
     var signedIn = Boolean(profileState.session && profileState.me);
     setHidden(quick.open, !canEdit);
     if (quick.signIn) {
-      setHidden(quick.signIn, canEdit || signedIn);
+      setHidden(quick.signIn, true);
       quick.signIn.href = "/account/?return=" + encodeURIComponent(
         window.location.pathname + window.location.search
       );
@@ -1272,6 +1288,7 @@
       url = payload && payload.share ? payload.share.url : "";
       if (!url) throw new Error("The share link could not be created. Please try again.");
       profileState.ownerShareUrl = url;
+      window.Journal.refreshLinks();
     }
 
     if (navigator.share && isPublic) {
@@ -1303,40 +1320,41 @@
   }
 
   async function loadProfileAuth() {
-    if (!config || !document.body.classList.contains("profile-page")) return;
-    if (!authClient) {
+    if (!config || !authClient) return loadPublicPassport();
+    if (params.has("share")) {
+      // A family link always uses its guest permissions, even in the owner's browser.
       loadPublicPassport();
+      const result = await authClient.auth.getSession();
+      if (result.data.session) window.Journal.enableSave(result.data.session);
       return;
     }
-    var sessionResult = await authClient.auth.getSession();
-    profileState.session = sessionResult.data.session;
-    if (!profileState.session) {
-      renderEditControls();
-      loadPublicPassport();
-      return;
-    }
-    try {
-      profileState.me = await api("/me");
-      profileState.features = await publicApi("/features").catch(function () {
-        return null;
-      });
-      var row = currentGolferRow();
-      profileState.editableGolfer = row && row.golfers ? row.golfers : null;
-      if (!profileState.editableGolfer && profileState.me.profile && profileState.me.profile.role === "admin") {
-        var slug = currentPassportSlug();
-        var adminRows = profileState.me.golfers || [];
-        var adminRow = adminRows.find(function (item) {
-          return item.golfers && item.golfers.slug === slug;
-        });
-        profileState.editableGolfer = adminRow && adminRow.golfers ? adminRow.golfers : null;
+    const result = await authClient.auth.getSession();
+    profileState.session = result.data.session;
+    if (!profileState.session || visitorMode) return loadPublicPassport();
+    const slug = currentPassportSlug();
+    if (!slug) return loadPublicPassport();
+    // Both endpoints check authorization independently. Avoid a network waterfall.
+    const path = "/passports/" + encodeURIComponent(slug);
+    const [me, passport] = await Promise.allSettled([
+      api("/me"), api(path, { timeoutMs: PASSPORT_LOAD_TIMEOUT_MS })
+    ]);
+    if (me.status === "fulfilled") profileState.me = me.value;
+    const row = currentGolferRow();
+    profileState.editableGolfer = row && row.golfers ? row.golfers : null;
+    if (canEditCurrentGolfer()) {
+      publicApi("/features").then(function (features) {
+        profileState.features = features;
+        setHidden(quick.draftAi, !features.built_in_ai_configured || !profileState.me.profile.has_ai_access);
+      }).catch(function () {});
+      if (passport.status === "fulfilled" && passport.value.owner) {
+        renderEditControls();
+        return loadOwnerPassport(passport.value);
       }
-      renderEditControls();
-      if (profileState.editableGolfer) await loadOwnerPassport();
-      else loadPublicPassport();
-    } catch (error) {
-      renderEditControls();
-      loadPublicPassport();
+      return loadOwnerPassport();
     }
+    renderEditControls();
+    if (passport.status === "fulfilled" && !passport.value.owner) return renderPublicPassport(passport.value);
+    return loadPublicPassport();
   }
 
   function todayIso() {
@@ -1391,6 +1409,9 @@
   }
 
   function showQuickPanel(panel) {
+    document.querySelector(".quick-add-modal").scrollTop = 0;
+    document.getElementById("quick-add-title").textContent = panel === "photo-edit" ? "Edit photos" :
+      panel === "review" ? "Review your story" : "Add a memory";
     setHidden(quick.compose, panel !== "compose");
     setHidden(quick.reviewPanel, panel !== "review");
     setHidden(quick.photoEditPanel, panel !== "photo-edit");
@@ -1408,6 +1429,12 @@
     profileState.editingPhoto = null;
     profileState.baseReviewTags = [];
     profileState.reviewTags = [];
+    document.getElementById("lesson-choice").checked = false;
+    document.getElementById("round-fields").open = false;
+    document.getElementById("note-label").textContent = "What do you want to remember?";
+    quick.note.placeholder = "Who was there? What happened?";
+    quick.reviewPublication.value = "draft";
+    quick.editCompose.hidden = false;
     resetPendingQuickSave();
     setQuickSaveBusy(false);
     clearReviewPhotoPreview();
@@ -1516,6 +1543,9 @@
     clearReviewPhotoPreview();
     showReviewPhotoPreview(existingPhoto);
     profileState.baseReviewTags = Array.isArray(entry.record.tags) ? entry.record.tags : [];
+    profileState.reviewTags = [];
+    quick.editCompose.hidden = true;
+    document.getElementById("lesson-choice").checked = profileState.baseReviewTags.includes("Practice lesson");
     renderRibbonSuggestions(inferredRibbonTags({ tags: profileState.baseReviewTags }, course, entryRecordStory(entry.kind, entry.record)));
     var entryDate = entry.record.played_on || entry.record.achieved_on || "";
     if (quick.reviewDate) quick.reviewDate.value = entryDate ? entryDate.slice(0, 10) : "";
@@ -1528,7 +1558,8 @@
     if (quick.reviewEvent) quick.reviewEvent.value = linkedTournament && linkedTournament.event_name ? linkedTournament.event_name : "";
     if (quick.reviewDivision) quick.reviewDivision.value = linkedTournament && linkedTournament.division ? linkedTournament.division : "";
     if (quick.reviewFinish) quick.reviewFinish.value = linkedTournament && linkedTournament.finish ? linkedTournament.finish : "";
-    if (quick.saveReview) quick.saveReview.textContent = "Save Changes";
+    document.getElementById("round-fields").open = Boolean(linkedRound);
+    setQuickSaveBusy(false);
     renderFinishedPreview();
     setQuickStatus("Editing this post. Material changes are saved as a draft until you publish.");
   }
@@ -1544,7 +1575,7 @@
         method: "DELETE",
         body: entry.kind === "memories" ? { confirm: true } : undefined
       });
-      loadPublicPassport();
+      await loadOwnerPassport();
     } catch (e) {
       alert("Could not delete entry: " + (e && e.message ? e.message : "unknown error"));
     }
@@ -1764,7 +1795,8 @@
           city: course.city || "",
           state: course.state || "",
           country: course.country || ""
-        }
+        },
+        timeoutMs: 4000
       });
       return payload.candidates && payload.candidates[0] ? payload.candidates[0] : null;
     } catch (error) {
@@ -1818,7 +1850,8 @@
   }
 
   function renderRibbonSuggestions(tags) {
-    var suggestions = uniqueStrings(tags);
+    var suggestions = uniqueStrings(tags.filter(function (tag) { return tag !== "Practice lesson"; })
+      .concat(["first birdie","personal best","memorable drive","splash club","sand crab","rough day","putt wizard"]));
     profileState.reviewTags = profileState.reviewTags.filter(function (tag) {
       return suggestions.includes(tag);
     });
@@ -1830,12 +1863,13 @@
     }
     quick.ribbons.hidden = false;
     quick.ribbons.innerHTML = [
-      '<span>Ribbon suggestions</span>',
+      '<span>Choose stamps</span>',
       '<div>',
       suggestions.map(function (tag) {
         return '<label><input type="checkbox" value="' + escapeHtml(tag) + '"' +
           (profileState.reviewTags.includes(tag) ? " checked" : "") + '>' +
-          '<strong>' + escapeHtml(tag) + '</strong></label>';
+          '<img loading="lazy" src="/assets/stamps/' + (STAMP_MAP[tag.toLowerCase()] || "achievement") +
+          '.svg?v=2" alt=""><strong>' + escapeHtml(tag) + '</strong></label>';
       }).join(""),
       '</div>'
     ].join("");
@@ -1848,6 +1882,29 @@
     });
   }
 
+  function reviewStamps(withCourse) {
+    var editing = profileState.editingEntry;
+    var existing = editing ? (profileState.publicPassport.stamps || []).filter(function (row) {
+      return row.post_id === editing.record.id;
+    }) : [];
+    var stamps = existing.slice();
+    if (withCourse && !stamps.length) {
+      var state = normalizeStateCode(quick.reviewState.value);
+      stamps.push({stamp_type:"passport",label:state ? state + " passport stamp" : "Course stamp",
+        x_percent:82,y_percent:20,scale:1,rotation:-8,layer_order:0,is_visible:true});
+    }
+    profileState.reviewTags.forEach(function (tag) {
+      if (stamps.some(function (row) { return row.label.toLowerCase() === tag.toLowerCase(); })) return;
+      var slot = stamps.length;
+      if (slot >= 12) return;
+      var columns = [82,18,40,62];
+      stamps.push({stamp_type:"achievement",label:tag,x_percent:columns[slot % 4],
+        y_percent:[20,52,78][Math.floor(slot/4)],scale:slot ? 0.84 : 1,
+        rotation:slot % 2 ? 8 : -6,layer_order:slot,is_visible:true});
+    });
+    return stamps;
+  }
+
   function renderFinishedPreview() {
     var host = document.getElementById("quick-finished-preview");
     if (!host) return;
@@ -1857,29 +1914,7 @@
     var files = quick.reviewPhoto && quick.reviewPhoto.files && quick.reviewPhoto.files.length
       ? Array.from(quick.reviewPhoto.files)
       : quick.photo && quick.photo.files ? Array.from(quick.photo.files) : [];
-    var previewStamps = [];
-    if (course.name) {
-      previewStamps.push({
-        stamp_type: "passport",
-        label: normalizeStateCode(course.state) || "Course stamp",
-        slug: "course-played",
-        x_percent: 82,
-        y_percent: 18,
-        scale: 1,
-        rotation: -8
-      });
-    }
-    profileState.reviewTags.forEach(function (tag, index) {
-      previewStamps.push({
-        stamp_type: "achievement",
-        label: tag,
-        slug: STAMP_MAP[tag.toLowerCase()] || "achievement",
-        x_percent: 70 - index * 9,
-        y_percent: 72 + index * 5,
-        scale: 0.9,
-        rotation: index % 2 ? 8 : -6
-      });
-    });
+    var previewStamps = reviewStamps(Boolean(course.name)).filter(function (stamp) { return stamp.is_visible !== false; });
     var previewEntry = {
       kind: "memories",
       record: {
@@ -1888,7 +1923,7 @@
         story: story,
         played_on: quick.reviewDate && quick.reviewDate.value || "",
         entry_type: course.name ? "course_played" : "memory",
-        tags: profileState.reviewTags,
+        tags: journalTags([]),
         publication_status: quick.reviewPublication && quick.reviewPublication.value || "draft",
         round: reviewRoundDetails(),
         tournament: reviewTournamentDetails()
@@ -2446,7 +2481,7 @@
       played_on: quick.reviewDate && quick.reviewDate.value || null,
       story: quick.reviewStory.value.trim(),
       private_note: quick.note.value.trim(),
-      tags: profileState.reviewTags,
+      tags: journalTags([]),
       round: reviewRoundDetails(),
       tournament: reviewTournamentDetails()
     };
@@ -2486,33 +2521,7 @@
       }));
       profileState.pendingQuickAchievementsSaved = true;
     }
-    var stamps = [];
-    if (courseId) {
-      stamps.push({
-        stamp_type: "passport",
-        label: quick.reviewState && quick.reviewState.value.trim()
-          ? normalizeStateCode(quick.reviewState.value) + " passport stamp"
-          : "Course passport stamp",
-        x_percent: 84,
-        y_percent: 18,
-        scale: 1,
-        rotation: -8,
-        layer_order: 0,
-        is_visible: true
-      });
-    }
-    profileState.reviewTags.forEach(function (tag, index) {
-      stamps.push({
-        stamp_type: "achievement",
-        label: tag,
-        x_percent: Math.max(12, 72 - index * 9),
-        y_percent: Math.min(88, 72 + index * 5),
-        scale: 0.9,
-        rotation: index % 2 ? 8 : -6,
-        layer_order: index + 1,
-        is_visible: true
-      });
-    });
+    var stamps = reviewStamps(Boolean(courseId));
     if (stamps.length) {
       await api("/posts/" + payload.post.id + "/stamps", {
         method: "PUT",
@@ -2525,6 +2534,12 @@
     } else {
       setQuickStatus("Draft saved privately.");
     }
+    // Open the saved entry even when the author started on a filtered tab.
+    var destination = new URL(location.href);
+    destination.searchParams.delete("course");
+    destination.searchParams.delete("state");
+    destination.hash = "post-" + payload.post.id;
+    history.replaceState(null, "", destination);
     window.setTimeout(function () {
       window.location.reload();
     }, 650);
@@ -2547,7 +2562,7 @@
         played_on: editedDate || record.played_on || null,
         story: quick.reviewStory.value.trim(),
         private_note: record.private_note || "",
-        tags: uniqueStrings((Array.isArray(record.tags) ? record.tags : []).concat(profileState.reviewTags)),
+        tags: journalTags(record.tags || []),
         round: reviewRoundDetails(),
         tournament: reviewTournamentDetails()
       });
@@ -2596,6 +2611,9 @@
       body: editedEntryPayload(courseId)
     });
     await uploadQuickPhoto(entry.record.id);
+    if (entry.kind === "memories" && profileState.reviewTags.length) {
+      await saveStampModels(entry.record.id, reviewStamps(Boolean(courseId)));
+    }
     if (entry.kind === "memories" && quick.reviewPublication && quick.reviewPublication.value === "shared") {
       await api("/posts/" + entry.record.id + "/publish", { method: "POST" });
       setQuickStatus("Updated and published.");
@@ -2645,8 +2663,13 @@
     }
     if (quick.saveManual) {
       quick.saveManual.addEventListener("click", function () {
+        quick.saveManual.disabled = true;
+        quick.saveManual.textContent = "Preparing story…";
         prepareReview({}).catch(function (error) {
           setQuickStatus(error.message);
+        }).finally(function () {
+          quick.saveManual.disabled = false;
+          quick.saveManual.textContent = "Review & add stamps →";
         });
       });
     }
@@ -2691,13 +2714,17 @@
       .forEach(function (field) {
         if (field) field.addEventListener("input", renderFinishedPreview);
       });
+    quick.reviewPublication.addEventListener("change", function () {
+      setQuickSaveBusy(profileState.quickSaveInFlight);
+    });
+    document.getElementById("lesson-choice").addEventListener("change", renderFinishedPreview);
     if (quick.saveReview) {
       quick.saveReview.addEventListener("click", function () {
         if (profileState.quickSaveInFlight) return;
         setQuickSaveBusy(true);
         saveQuickReview().catch(function (error) {
           setQuickStatus(error.message === "Failed to fetch"
-            ? "The connection was interrupted after part of the memory saved. Tap Save Memory again to resume."
+            ? "The connection was interrupted after part of the memory saved. Tap the save button again to resume."
             : error.message);
         }).finally(function () {
           setQuickSaveBusy(false);
@@ -2775,6 +2802,12 @@
     }
   }
 
+  function journalTags(existing) {
+    var tags = existing.filter(function (tag) { return tag !== "Practice lesson"; }).concat(profileState.reviewTags);
+    if (document.getElementById("lesson-choice").checked) tags.push("Practice lesson");
+    return uniqueStrings(tags);
+  }
+
   function renderRangeDays(data) {
     var section = document.getElementById("training");
     if (!section) return;
@@ -2800,6 +2833,7 @@
   }
 
   function renderPublicPassport(data) {
+    document.querySelector(".profile-hero").hidden = false;
     renderRangeDays(data);
     Array.from(document.querySelectorAll("[data-passport-content]")).forEach(function (section) {
       section.hidden = false;
@@ -2863,6 +2897,7 @@
     renderAchievements(normalized.achievements, golfer, courses);
     renderTournaments(normalized.tournaments, golfer);
     renderGoals(normalized.goals, golfer);
+    window.Journal.mount(profileState, data, api, openQuickAdd, renderCourseNavigation, updatePassportFilterUrl);
   }
 
   function clearPassportError() {
@@ -2933,6 +2968,7 @@
       else main.prepend(panel);
     }
     if (!options.preserveContent) {
+      main.querySelector(".profile-hero").hidden = true;
       Array.from(document.querySelectorAll("[data-passport-nav]")).forEach(function (link) {
         link.hidden = true;
       });
@@ -2976,15 +3012,17 @@
     }
   }
 
-  async function loadOwnerPassport() {
+  async function loadOwnerPassport(initial) {
     if (!canEditCurrentGolfer() || !profileState.editableGolfer) return;
     try {
-      var ownerPassport = await api("/passports/" + encodeURIComponent(profileState.editableGolfer.slug), {
+      var ownerPassport = initial || await api("/passports/" + encodeURIComponent(profileState.editableGolfer.slug), {
         timeoutMs: PASSPORT_LOAD_TIMEOUT_MS
       });
       (ownerPassport.photos || []).forEach(function (photo) {
         photo.image_url = secureAssetUrl(photo.image_url);
       });
+      if (!ownerPassport.owner) throw new Error("Access changed. Reload the passport.");
+      renderEditControls();
       profileState.ownerEntries = ownerPassport;
       clearPassportError();
       renderPublicPassport(ownerPassport);
@@ -3020,21 +3058,22 @@
     var slug = currentPassportSlug();
     var params = new URLSearchParams(window.location.search);
     var shareToken = params.get("share") || "";
-    if (!slug && !shareToken) {
+    var saved = params.get("saved");
+    if (!slug && !shareToken && !saved) {
       renderPassportError("This public passport link is missing a golfer name.", {
         title: "Passport link incomplete"
       });
       return;
     }
 
-    var endpoint = shareToken
-      ? "/passports/share/" + encodeURIComponent(shareToken)
-      : "/passports/" + encodeURIComponent(slug);
+    var endpoint = shareToken ? "/passports/share/" + encodeURIComponent(shareToken) :
+      saved ? "/saved/" + encodeURIComponent(saved) :
+      "/passports/" + encodeURIComponent(slug) + (previewMode ? "?preview=1" : "");
     profileState.passportLoadInFlight = true;
     try {
       var response = await fetchWithTimeout(
         config.passportApiBaseUrl + endpoint,
-        {},
+        (saved || previewMode) && profileState.session ? { headers: authHeaders() } : {},
         PASSPORT_LOAD_TIMEOUT_MS
       );
       if (!response.ok) {
@@ -3044,7 +3083,7 @@
       }
       var data = await response.json();
       clearPassportError();
-      if (profileState.me && !profileState.editableGolfer && data.golfer && data.golfer.slug) {
+      if (!visitorMode && profileState.me && !profileState.editableGolfer && data.golfer && data.golfer.slug) {
         var row = (profileState.me.golfers || []).find(function (item) {
           return item.golfers && item.golfers.slug === data.golfer.slug;
         });
@@ -3109,7 +3148,8 @@
       var target = matchingPosts.length === 1
         ? document.getElementById("post-" + matchingPosts[0].id)
         : document.getElementById("course-story-panel");
-      if (target) target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      if (matchingPosts.length === 1) window.Journal.go(target.id);
+      else if (target) target.scrollIntoView({ behavior: "smooth", block: "nearest" });
       return;
     }
 
@@ -3222,7 +3262,26 @@
       '<button type="button" data-dx="1" data-dy="0" aria-label="Move stamp right">→</button>' +
       '<button type="button" data-dx="0" data-dy="1" aria-label="Move stamp down">↓</button></div>' +
       '<button type="button" data-stamp-done>Done</button>';
+    var art = document.createElement("label");
+    art.textContent = "Stamp design ";
+    var designs = document.createElement("select");
+    designs.append(new Option(stamp.label, stamp.label));
+    Object.keys(STAMP_MAP).forEach(function (label) {
+      if (label !== stamp.label.toLowerCase()) designs.append(new Option(label, label));
+    });
+    designs.onchange = function () {
+      var label = designs.value;
+      stamp.label = label;
+      stamp.stamp_type = "custom";
+      stamp.slug = STAMP_MAP[label.toLowerCase()] || "course-played";
+      button.querySelector("img").src = "/assets/stamps/" + stamp.slug + ".svg?v=2";
+      button.querySelector("span").hidden = true;
+      button.setAttribute("aria-label", "Move " + label + " stamp");
+    };
+    art.appendChild(designs);
+    controls.prepend(art);
     article.appendChild(controls);
+    controls.scrollIntoView({block:"nearest"});
     var ranges = controls.querySelectorAll("input");
     ranges[0].addEventListener("input", function () {
       stamp.scale = Number(ranges[0].value);
@@ -3240,7 +3299,9 @@
       });
     });
     controls.querySelector("[data-stamp-done]").addEventListener("click", function () {
-      saveStampModels(postId, stamps).then(function () { controls.remove(); });
+      saveStampModels(postId, stamps).then(function () { controls.remove(); }).catch(function () {
+        controls.querySelector("[data-stamp-done]").textContent = "Retry save";
+      });
     });
   }
 
@@ -3267,8 +3328,11 @@
     var postId = button.getAttribute("data-post-id");
     var stamps = postStampModels(postId);
     var stamp = stamps[Number(button.getAttribute("data-stamp-index") || 0)];
+    var dragged = false;
     button.setPointerCapture(event.pointerId);
     function move(moveEvent) {
+      if (!dragged && Math.hypot(moveEvent.clientX - event.clientX, moveEvent.clientY - event.clientY) < 5) return;
+      dragged = true;
       var rect = hero.getBoundingClientRect();
       stamp.x_percent = Math.max(0, Math.min(100, (moveEvent.clientX - rect.left) / rect.width * 100));
       stamp.y_percent = Math.max(0, Math.min(100, (moveEvent.clientY - rect.top) / rect.height * 100));
@@ -3277,14 +3341,19 @@
     function up() {
       button.removeEventListener("pointermove", move);
       button.removeEventListener("pointerup", up);
-      saveStampModels(postId, stamps);
+      button.removeEventListener("pointercancel", up);
+      if (!dragged) return;
+      button.addEventListener("click", function (e) { e.stopPropagation(); }, {once:true});
+      saveStampModels(postId, stamps).catch(function () { setText(shareStatus, "Stamp position could not be saved."); });
     }
     button.addEventListener("pointermove", move);
     button.addEventListener("pointerup", up);
+    button.addEventListener("pointercancel", up);
   });
 
   window.addEventListener("message", function (event) {
-    if (!event.data || event.data.source !== "jgp-map") return;
+    if (event.origin !== location.origin || event.source !== document.querySelector(".profile-map-frame")?.contentWindow ||
+      !event.data || event.data.source !== "jgp-map") return;
     if (event.data.clearState) {
       profileState.selectedState = "";
       profileState.selectedCourseKey = "";
@@ -3309,9 +3378,12 @@
     renderCourseNavigation();
   });
 
-  bindQuickAdd();
-  bindProfilePhoto();
   bindMapFrameBridge();
-  applyProfilePhotoCache();
-  loadProfileAuth();
+  if (window.JGP_SAMPLE) {
+    renderPublicPassport(window.JGP_SAMPLE);
+  } else {
+    bindQuickAdd();
+    bindProfilePhoto();
+    loadProfileAuth();
+  }
 })();

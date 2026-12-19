@@ -151,6 +151,11 @@ GET  /passports
 GET  /passports/:slug
 GET  /passports/share/:token
 GET  /media/photos/:id
+POST /posts/:id/course-photo
+GET  /saved
+GET  /saved/:id
+POST /saved
+DELETE /saved/:id
 GET  /dashboard/golfers
 GET  /dashboard/golfers/:id/entries
 POST /passports/:golferId/share-tokens
@@ -191,8 +196,20 @@ Optional secrets:
 ```
 
 `OPENAI_API_KEY` is required before built-in AI works. `GOOGLE_PLACES_API_KEY`
-enables dashboard course lookup and verified map pins through Google Places.
-Google Places is optional for launch because manual coordinates already work.
+enables course lookup and optional course photos through Google Places (New).
+The server uses Text Search, Place Details and Place Photos. Story covers
+prioritize family photos, with other published visits labeled by date. Google
+images load on demand with attribution and are never copied into Storage.
+Set `JGP_COURSE_PHOTO_LIMIT` to cap fallback attempts across the site per UTC
+day (default 100, zero disables). Each attempt can involve two billable calls.
+Lookup works independently of the photo limit. A configured key can still
+return 403. Check provider access before assuming search or photos are available.
+Manual course entry and illustrated covers work without Google.
+
+The fictional sample lives at `/sample/`. The four owner tabs are Scrapbook,
+Courses, Practice and Shared. Published practice notes appear in the scrapbook.
+Private range days use separate grants. Saved links reference the original
+grant and stop working when revoked or expired.
 Built-in AI drafting is capped server-side at 25 drafts per account per UTC day
 by default. Set `JGP_AI_DAILY_LIMIT` as a Supabase secret to change that cap.
 

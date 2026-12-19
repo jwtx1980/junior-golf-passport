@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" font-family="Arial,sans-serif" font-weight="900" text-anchor="middle">
+<title>Splash club</title>
+<circle cx="60" cy="60" r="57" fill="#153d32" stroke="#fff9df" stroke-width="5"/>
+<circle cx="60" cy="60" r="49" fill="#9bdff0" stroke="#fff5d6" stroke-width="2"/>
+<path d="M13 71Q60 46 107 71Q95 110 60 109Q24 110 13 71" fill="#6aab68"/>
+<g stroke="#163c32" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"><path d="M32 72Q16 61 23 43L45 48Q39 16 66 17Q92 14 85 47L89 63Q74 85 32 72Z" fill="#ffdf58"/><path d="M81 38L102 40Q103 50 81 50Z" fill="#ff782b"/><path d="M74 31v2M36 54q14-5 20 7" fill="none"/><path d="M12 64q7-9 15 0t16 0t16 0t16 0t16 0t16 0v15H12" fill="#58bbd5"/></g>
+<path d="M7 70Q60 76 113 70L108 96Q60 104 12 96Z" fill="#134333" stroke="#fff8da" stroke-width="3"/>
+<text x="60" y="90" font-size="13" textLength="88" lengthAdjust="spacingAndGlyphs" fill="#fff8da">SPLASH CLUB</text>
+</svg>

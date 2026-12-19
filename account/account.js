@@ -121,7 +121,7 @@
         (mode === "link_only" ? " selected" : "") + '>Link-only</option><option value="public"' +
         (mode === "public" ? " selected" : "") + '>Public</option></select></label>' +
         '<button class="button secondary" type="button" data-save-mode>Save</button></div>' +
-        '<p class="account-sharing-help">Private keeps it family-only. Link-only lets invited people use an expiring link.</p>' +
+        '<p class="account-sharing-help">Private passports can still be opened through active share links. Revoke a link to stop access through it.</p>' +
         '<button class="button secondary account-create-share" type="button" data-create-share>Create Share Link</button>' +
         '<div class="account-share-list" data-shares><span>Loading active links…</span></div>' +
         '</div></details></article>';
@@ -175,6 +175,7 @@
     byId("account-heading").textContent = "Your passports";
     byId("settings-name").value = displayName;
     renderPassports();
+    if (!passportRows().length) byId("account-create-panel").open = true;
   }
   async function load() {
     if (!client) {
@@ -189,6 +190,18 @@
       if (state.session) {
         showAccountState("Opening your passports", "Loading your private account…", false);
         await refresh();
+        const params = new URLSearchParams(location.search);
+        const returnTo = safeReturnPath(params.get("return"));
+        if (returnTo && !returnTo.startsWith("/account/")) {
+          location.replace(returnTo);
+          return;
+        }
+        const rows = passportRows();
+        if (params.get("open") === "1" && rows.length === 1 && rows[0].golfers) {
+          location.replace(passportUrl(rows[0].golfers));
+          return;
+        }
+        window.JgpSaved.list(byId("account-received"), api);
         status("");
         setView("app");
       } else {
@@ -219,8 +232,7 @@
     if (result.error) throw result.error;
     state.session = result.data.session;
     await load();
-    var returnTo = safeReturnPath(new URLSearchParams(location.search).get("return"));
-    if (returnTo) location.href = returnTo;
+
   }
   async function signUp() {
     authStatus("Creating your private account…");
@@ -261,12 +273,16 @@
   async function createPassport() {
     var name = byId("new-passport-name").value.trim();
     if (!name) throw new Error("Golfer name is required.");
-    await api("/golfers", { method: "POST", body: {
+    const created = await api("/golfers", { method: "POST", body: {
       display_name: name,
       slug: slugify(name) + "-" + Math.random().toString(36).slice(2, 6),
       home_state: byId("new-passport-state").value.trim(),
       passport_mode: "private"
     } });
+    if (created.golfer?.slug) {
+      location.assign(passportUrl(created.golfer));
+      return;
+    }
     byId("new-passport-name").value = "";
     byId("new-passport-state").value = "";
     await refresh();

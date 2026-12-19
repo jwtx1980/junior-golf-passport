@@ -127,7 +127,7 @@ async function mockApi(page, options = {}) {
       return route.fulfill({ json: bundle(false, options) });
     }
     if (path === "/passports/kara") {
-      if (options.owner) return route.fulfill({ json: bundle(true, options) });
+      if (options.owner) return route.fulfill({ json: bundle(!url.searchParams.has("preview"), options) });
       return route.fulfill({ status: 404, json: { error: "Passport not found" } });
     }
     if (path === "/passports/public-golfer") {
@@ -308,6 +308,7 @@ test("a verified British Columbia course renders and can be selected on the map"
   await mockApi(page, { posts: [posts[0], furryCreekPost] });
   await page.goto("/Kara/?share=valid-share-token");
 
+  await page.locator('a[href="#courses"]').click();
   const map = page.frameLocator(".profile-map-frame");
   const furryCreekPin = map.locator('.pin[data-course-id="00000000-0000-4000-8000-000000000011"]');
   const grandBearPin = map.locator('.pin[data-course-id="00000000-0000-4000-8000-000000000010"]');
@@ -333,6 +334,7 @@ test("public course filter is URL-addressable and keeps the chronological feed",
   await mockApi(page);
   await page.goto("/passport/?golfer=public-golfer");
   await expect(page.locator(".scrapbook-feed .memory-post")).toHaveCount(2);
+  await page.locator('a[href="#courses"]').click();
   await page.locator("[data-course-key]").first().click();
   await expect(page).toHaveURL(/course=/);
   await expect(page.locator(".scrapbook-feed .memory-post")).toHaveCount(2);
@@ -357,6 +359,7 @@ test("one-post course selection opens that post directly", async ({ page }) => {
   });
   await mockApi(page, { posts: [posts[0]] });
   await page.goto("/passport/?golfer=public-golfer");
+  await page.locator('a[href="#courses"]').click();
   await page.locator("[data-course-key]").first().click();
   await expect.poll(() => page.evaluate(() => window.__jgpScrolledTo)).toBe(`post-${posts[0].id}`);
 });
@@ -366,8 +369,12 @@ test("member sees owner controls and complete editor; profile photo opens contro
   await mockApi(page, { owner: true });
   await page.goto("/Kara/");
   await expect(page.locator("#edit-mode-bar")).toBeVisible();
+  await page.locator("#switch-name").click();
   await expect(page.locator("#profile-edit-open")).toBeVisible();
   await expect(page.locator("#profile-sign-out")).toBeVisible();
+  await page.locator("#switch-name").click();
+  await page.locator('a[href="#practice"]').click();
+  await expect(page.locator("#range-day-list a")).toBeVisible();
   await expect(page.locator("#range-day-list a")).toHaveAttribute("href", "/training/?session=test-day");
   await page.locator("#profile-photo-button").click();
   await expect(page.locator("#profile-owner-form")).toBeVisible();
@@ -418,6 +425,7 @@ test("a link-only owner creates one expiring share link and reuses it", async ({
     onShareCreate: (body) => shareRequests.push(body)
   });
   await page.goto("/Kara/");
+  await page.locator('a[href="#shared"]').click();
   const share = page.locator("#share-button");
   await expect(share).toHaveText("Create Share Link");
   await share.click();
@@ -450,7 +458,10 @@ test("authenticated photo downloads include the Supabase API key", async ({ page
   await page.goto("/Kara/");
   await expect.poll(() => mediaHeaders?.apikey).toBeTruthy();
   expect(mediaHeaders.authorization).toBe("Bearer test-access-token");
-  await expect(page.locator('.post-hero img[src^="blob:"]')).toBeVisible();
+  const images = page.locator('.post-hero img[src^="blob:"]');
+  await expect(images).toHaveCount(2);
+  await expect(images.first()).toBeVisible();
+  await expect(images.last()).toBeVisible();
 });
 
 test("temporary direct photo URLs skip the authenticated media proxy and load lazily", async ({ page }) => {
@@ -497,18 +508,20 @@ test("a failed owner photo download cannot hide the passport or disable section 
     }]
   });
   await page.goto("/Kara/");
+  await page.locator('a[href="#courses"]').click();
   await expect(page.locator("#map")).toBeVisible();
-  await expect(page.locator("#resume")).toBeVisible();
   await expect(page.locator("#course-history")).toBeVisible();
+  await page.locator('.journal-tabs a[href="#posts"]').click();
   await expect(page.locator(".scrapbook-feed")).toContainText("A shared golf memory.");
   await expect(page.locator(".post-hero-placeholder").first()).toBeVisible();
   await expect(page.locator(".post-hero > img").first()).toBeHidden();
   await expect(page.locator("#share-status")).toContainText("Passport loaded");
 
-  const resumeLink = page.locator('nav[aria-label="Primary"] a[href="#resume"]');
+  const resumeLink = page.locator('.journal-bottom a[href="#milestones"]');
   await expect(resumeLink).toHaveCount(1);
   await resumeLink.click();
-  await expect(page).toHaveURL(/#resume$/);
+  await expect(page).toHaveURL(/#milestones$/);
+  await expect(page.locator("#resume")).toBeVisible();
 });
 
 test("admin without membership gets no internal editing surface", async ({ page }) => {
@@ -612,7 +625,7 @@ test("a failed final save resumes without duplicating the course, post, or photo
   });
   await page.locator("#quick-save-manual").click();
   await page.locator("#quick-save-review").click();
-  await expect(page.locator("#quick-add-status")).toContainText("Tap Save Memory again to resume");
+  await expect(page.locator("#quick-add-status")).toContainText("Tap the save button again to resume");
   await page.locator("#quick-save-review").click();
   await expect(page.locator("#quick-add-status")).toHaveText("Draft saved privately.");
   expect(calls).toEqual({ courses: 1, posts: 1, updates: 1, photos: 1, stamps: 2 });
@@ -741,15 +754,112 @@ test("landing page is visual, concise, and keeps its passport preview above the 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
 
-  const preview = page.locator(".vh-passport");
+  const preview = page.locator('a[href="/sample/"]');
   await expect(preview).toBeVisible();
   const previewBox = await preview.boundingBox();
   expect(previewBox.y).toBeLessThan(844);
-  await expect(page.locator("main > section")).toHaveCount(4);
+  await expect(page.locator(".atlas img")).toBeVisible();
+  await expect(page.locator(".badges img")).toHaveCount(3);
   expect(await page.locator("main").evaluate((node) => node.innerText.trim().split(/\s+/).length)).toBeLessThan(220);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     await page.evaluate(() => document.documentElement.clientWidth)
   );
+});
+
+test("phone sample links a lesson and a course to the scrapbook without signing in", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto("/sample/");
+  await expect(page.locator("#post-creek")).toBeVisible();
+  await expect(page.locator(".profile-map-frame")).not.toHaveAttribute("src");
+  await page.locator('.journal-tabs a[href="#practice"]').click();
+  await page.locator("#lesson-list a").click();
+  await expect(page.locator("#post-lesson")).toBeVisible();
+  await page.locator("#post-lesson .story-link").click();
+  await expect(page).toHaveURL(/#post-creek$/);
+  await page.locator('a[href="#courses"]').click();
+  await page.locator(".course-card-grid article").filter({ hasText: "Pine Hollow" }).getByRole("button").click();
+  await page.locator(".course-date-links a").first().click();
+  await expect(page.locator(".memory-post")).toHaveCount(2);
+  await page.locator("#filter-info button").click();
+  await expect(page.locator(".memory-post")).toHaveCount(5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
+test("signed-in entry opens the only passport and preview stays read-only", async ({ page }) => {
+  await installSession(page);
+  await mockApi(page, { owner: true });
+  await page.goto("/account/?open=1");
+  await expect(page.locator("#quick-add-open")).toBeVisible();
+  await expect(page).toHaveURL(/\/Kara\/$/);
+  await page.locator('a[href="#shared"]').click();
+  await page.locator("#preview-link").click();
+  await expect(page.locator("#audience")).toHaveText("Visitor preview");
+  await expect(page.locator("#training")).toBeHidden();
+  await expect(page.locator("#quick-add-open")).toBeHidden();
+  await page.locator("#back-to-owner").click();
+  await expect(page.locator("#share-button")).toBeVisible();
+});
+
+test("a shared link always uses the visitor view and signed-in readers can save it", async ({ page }) => {
+  await installSession(page);
+  await mockApi(page, { owner: true });
+  let bookmark;
+  await page.route(apiOrigin + "/passport-api/saved", async route => {
+    bookmark = route.request().postDataJSON();
+    return route.fulfill({json:{saved:true}});
+  });
+  await page.goto("/passport/?share=valid-share-token");
+  await page.locator("#save-shared").click();
+  await expect(page.locator("#save-shared")).toHaveText("Saved ✓");
+  expect(bookmark).toEqual({kind:"passport",token:"valid-share-token"});
+  await expect(page.locator("#quick-add-open")).toBeHidden();
+  await expect(page.locator("#training")).toBeHidden();
+});
+
+test("Google course photo fallback carries attribution, loads on view and excludes family covers", async ({ page }) => {
+  await mockApi(page, { posts: [posts[0],furryCreekPost],
+    photos: [{id:"family",post_id:posts[0].id,signed_url:"/sample/green.svg"}] });
+  const requested = [];
+  await page.route(apiOrigin + "/passport-api/posts/*/course-photo", async route => {
+    requested.push(route.request().url());
+    return route.fulfill({ json: {
+      url:"https://images.example.test/golf.jpg", source:"https://maps.google.com/",
+      authors:[{ displayName:"Credit to photographer",uri:"https://maps.google.com/author" }]
+    } });
+  });
+  await page.route("https://images.example.test/golf.jpg", route => route.fulfill({path:"assets/junior-golf-hero.jpg"}));
+  await page.goto("/passport/?golfer=public-golfer#courses");
+  await expect(page.locator("#courses")).toBeVisible();
+  expect(requested).toHaveLength(0);
+  await page.locator('.journal-tabs a[href="#posts"]').click();
+  await page.locator(".memory-post").last().scrollIntoViewIfNeeded();
+  await expect(page.locator(".photo-credit")).toContainText("Google Maps");
+  await expect(page.locator(".photo-credit")).toContainText("Credit to photographer");
+  expect(requested).toHaveLength(1);
+  expect(requested[0]).toContain(furryCreekPost.id);
+});
+
+test("a photo from a previous shared visit is credited and needs no Google request", async ({ page }) => {
+  await mockApi(page, { photos: [{id:"family",post_id:posts[0].id,signed_url:"/sample/green.svg"}] });
+  await page.goto("/passport/?share=valid-share-token");
+  await expect(page.locator(".memory-post").last().locator(".photo-credit")).toContainText("Another visit");
+  await expect(page.locator(".post-hero[data-course-photo]")).toHaveCount(0);
+});
+
+test("a new practice note starts private, previews illustrated stamps and saves a lesson", async ({ page }) => {
+  await installSession(page);
+  await mockApi(page, { owner: true });
+  await page.goto("/Kara/#practice");
+  await page.locator("#add-lesson").click();
+  await page.locator("#quick-add-note").fill("Balance at the top");
+  await page.locator("#quick-save-manual").click();
+  await expect(page.locator("#lesson-choice")).toBeChecked();
+  await expect(page.locator("#quick-review-publication")).toHaveValue("draft");
+  await page.locator('#quick-ribbon-suggestions input[value="sand crab"]').check();
+  await expect(page.locator('#quick-finished-preview img[src*="bunker.svg"]')).toBeVisible();
+  const pending = page.waitForRequest(request => request.url().endsWith("/posts") && request.method() === "POST");
+  await page.locator("#quick-save-review").click();
+  expect((await pending).postDataJSON().tags).toEqual(["sand crab","Practice lesson"]);
 });
 
 test("account password changes use the authenticated API route", async ({ page }) => {

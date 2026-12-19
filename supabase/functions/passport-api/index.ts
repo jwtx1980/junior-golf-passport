@@ -191,6 +191,7 @@ function jsonResponse(status: number, payload: unknown) {
     headers: {
       ...corsHeaders,
       "content-type": "application/json; charset=utf-8",
+      "cache-control": "private, no-store",
     },
   });
 }
@@ -392,14 +393,24 @@ function normalizePlaceCandidate(place: Record<string, unknown>): CourseLookupCa
   };
 }
 
+function googleKey() {
+  return (optionalEnv("GOOGLE_PLACES_API_KEY") || optionalEnv("GOOGLE_MAPS_API_KEY")).trim();
+}
+
 function googlePlacesErrorMessage(message: string) {
+  if (/leaked|compromised|revoked/i.test(message)) {
+    return "Google has revoked the course lookup key. Contact support.";
+  }
+  if (/billing/i.test(message)) {
+    return "Google course lookup is unavailable due to provider billing.";
+  }
   if (/places\.googleapis\.com|Places API \(New\)|disabled|not been used/i.test(message)) {
     return "Google Places key is saved, but Places API (New) is not enabled for that Google Cloud project yet. Enable places.googleapis.com in Google Cloud, wait a few minutes, then try Find Course again.";
   }
   if (/API key|permission|referer|referrer|credential|denied/i.test(message)) {
     return "Google Places rejected the API key. Check that the key is unrestricted for this server call or allowed to use Places API (New).";
   }
-  return message || "Course lookup failed";
+  return "Course lookup failed";
 }
 
 function clientFacingSignedUrl(value: string | undefined, req: Request) {
@@ -426,22 +437,21 @@ async function addSignedPhotoUrls<T extends Record<string, unknown>>(
 ) {
   if (!photos.length) return [];
 
-  const signed = await Promise.all(photos.map(async (photo) => {
-    const storagePath = cleanString(photo.storage_path);
-    if (!storagePath) return { ...photo, signed_url: null };
-
-    const { data, error } = await adminClient()
-      .storage
-      .from(photoBucket)
-      .createSignedUrl(storagePath, expiresIn);
-
-    return {
-      ...photo,
-      signed_url: error ? null : clientFacingSignedUrl(data?.signedUrl, req),
-    };
+  const paths = [...new Set(photos.map((row) => cleanString(row.storage_path)).filter(Boolean))];
+  const signed = new Map<string, string | null>();
+  if (paths.length) {
+    const { data } = await adminClient().storage.from(photoBucket).createSignedUrls(
+      paths,
+      expiresIn,
+    );
+    for (const item of data || []) {
+      if (item.path) signed.set(item.path, clientFacingSignedUrl(item.signedUrl ?? undefined, req));
+    }
+  }
+  return photos.map((photo) => ({
+    ...photo,
+    signed_url: signed.get(cleanString(photo.storage_path)) || null,
   }));
-
-  return signed;
 }
 
 async function handleMe(req: Request) {
@@ -775,7 +785,7 @@ async function handleLookupCourse(req: Request) {
     ].filter(Boolean).join(", ");
   if (!query) throw new ApiError(400, "Course name or search text is required");
 
-  const apiKey = optionalEnv("GOOGLE_PLACES_API_KEY") || optionalEnv("GOOGLE_MAPS_API_KEY");
+  const apiKey = googleKey();
   if (!apiKey) {
     throw new ApiError(503, "Course lookup needs the GOOGLE_PLACES_API_KEY Supabase secret");
   }
@@ -1506,12 +1516,14 @@ async function optionalUser(req: Request): Promise<ApiUser | null> {
 
 async function canEditGolfer(userId: string | null, golferId: string) {
   if (!userId) return false;
-  const { data: profile } = await adminClient()
-    .from("profiles").select("role,must_change_password").eq("id", userId).maybeSingle();
+  const [{ data: profile }, { data }] = await Promise.all([
+    adminClient().from("profiles").select("role,must_change_password").eq("id", userId)
+      .maybeSingle(),
+    adminClient().from("golfer_members").select("member_role")
+      .eq("golfer_id", golferId).eq("user_id", userId).maybeSingle(),
+  ]);
   if (!profile || profile.must_change_password) return false;
   if (profile.role === "admin") return true;
-  const { data } = await adminClient().from("golfer_members").select("member_role")
-    .eq("golfer_id", golferId).eq("user_id", userId).maybeSingle();
   return Boolean(data && ["owner", "editor"].includes(String(data.member_role)));
 }
 
@@ -1543,11 +1555,7 @@ async function passportBundle(
   ).eq("golfer_id", golferId).order("played_on", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false });
   if (!owner) postQuery = postQuery.eq("publication_status", "shared");
-  const postsResult = await postQuery.limit(owner ? 100 : 60);
-  if (postsResult.error) throw new ApiError(500, postsResult.error.message);
-  const postRows = (postsResult.data || []) as Record<string, unknown>[];
-  const postIds = postRows.map((post) => cleanString(post.id)).filter(Boolean);
-
+  const postsPromise = Promise.resolve(postQuery.limit(owner ? 100 : 60));
   let photoQuery = adminClient().from("photos")
     .select(
       "id,storage_path,caption,linked_type,linked_id,post_id,is_cover,display_order,width,height",
@@ -1556,7 +1564,14 @@ async function passportBundle(
   if (!owner) {
     photoQuery = photoQuery.eq("is_approved", true).in("visibility", ["public", "unlisted"]);
   }
-  const photosResult = await photoQuery.limit(200);
+  const [postsResult, photosResult] = await Promise.all([postsPromise, photoQuery.limit(200)]);
+  if (postsResult.error) throw new ApiError(500, postsResult.error.message);
+  const postRows = (postsResult.data || []) as Record<string, unknown>[];
+  const postIds = postRows.map((post) => cleanString(post.id)).filter(Boolean);
+
+  const photoRows = ((photosResult.data || []) as Record<string, unknown>[]).filter((photo) =>
+    cleanString(photo.linked_type) === "golfer" || postIds.includes(cleanString(photo.post_id))
+  );
   let courseHistoryQuery = adminClient().from("rounds").select(
     "courses(id,name,city,state,country,latitude,longitude,photo_url,verification_status)",
   ).eq("golfer_id", golferId);
@@ -1604,6 +1619,7 @@ async function passportBundle(
     tournamentsResult,
     courseHistoryResult,
     rangeDays,
+    signedPhotoRows,
   ] = await Promise.all([
     postIds.length ? achievementsQuery : empty,
     goalsQuery,
@@ -1615,6 +1631,7 @@ async function passportBundle(
       ? adminClient().from("range_days").select("id,played_on,headline")
         .eq("golfer_id", golferId).order("played_on", { ascending: false })
       : empty,
+    addSignedPhotoUrls(photoRows, req),
   ]);
   for (
     const result of [
@@ -1632,10 +1649,6 @@ async function passportBundle(
   const achievements = (achievementsResult.data || []) as Record<string, unknown>[];
   const rounds = (roundsResult.data || []) as Record<string, unknown>[];
   const tournaments = (tournamentsResult.data || []) as Record<string, unknown>[];
-  const photoRows = ((photosResult.data || []) as Record<string, unknown>[]).filter((photo) =>
-    cleanString(photo.linked_type) === "golfer" || postIds.includes(cleanString(photo.post_id))
-  );
-  const signedPhotoRows = await addSignedPhotoUrls(photoRows, req);
   const courseMap = new Map<string, ReturnType<typeof safeCourse>>();
   for (const post of postRows) {
     const safe = post.courses && typeof post.courses === "object"
@@ -1680,19 +1693,26 @@ async function passportBundle(
 }
 
 async function handlePassportBySlug(req: Request, slug: string) {
-  const { data: golfer, error } = await adminClient().from("golfers")
-    .select("id,slug,display_name,headline,bio,home_state,passport_mode")
-    .eq("slug", slug.toLowerCase()).maybeSingle();
+  const [user, { data: golfer, error }] = await Promise.all([
+    optionalUser(req),
+    adminClient().from("golfers")
+      .select("id,slug,display_name,headline,bio,home_state,passport_mode")
+      .eq("slug", slug.toLowerCase()).maybeSingle(),
+  ]);
   if (error) throw new ApiError(500, error.message);
   if (!golfer) throw new ApiError(404, "Passport not found");
-  const owner = await canEditGolfer((await optionalUser(req))?.id || null, golfer.id);
+  const owner = await canEditGolfer(user?.id || null, golfer.id);
   const rawShare = cleanString(new URL(req.url).searchParams.get("share"));
   const share = rawShare ? await activeShareToken(rawShare) : null;
   const shared = Boolean(share && share.golfer_id === golfer.id);
   if (golfer.passport_mode !== "public" && !owner && !shared) {
     throw new ApiError(404, "Passport not found");
   }
-  return jsonResponse(200, await passportBundle(req, golfer, owner, shared ? rawShare : ""));
+  const preview = new URL(req.url).searchParams.get("preview") === "1";
+  return jsonResponse(
+    200,
+    await passportBundle(req, golfer, owner && !preview, shared ? rawShare : ""),
+  );
 }
 
 async function handlePassportByShare(req: Request, token: string) {
@@ -2033,14 +2053,242 @@ async function handleRevokeShare(req: Request, golferId: string, shareId: string
 
 // Range-day links are independent of passport visibility and passport tokens.
 // Accept the secret in the POST body so it stays out of request URLs.
+function liveLink(link: { revoked_at: string | null; expires_at: string | null } | null) {
+  return link && !link.revoked_at && (!link.expires_at || Date.parse(link.expires_at) > Date.now());
+}
+
+async function savedGrant(req: Request, id: string) {
+  const { user } = await requireReadyUser(req);
+  const { data } = await adminClient().from("saved_shares")
+    .select("passport_id,range_id").eq("id", id).eq("user_id", user.id).maybeSingle();
+  if (!data) throw new ApiError(404, "Saved link unavailable");
+  if (data.passport_id) {
+    const { data: link } = await adminClient().from("passport_share_tokens")
+      .select("golfer_id,revoked_at,expires_at").eq("id", data.passport_id).maybeSingle();
+    if (liveLink(link)) return { golferId: link!.golfer_id };
+  } else {
+    const { data: link } = await adminClient().from("range_links")
+      .select("day_id,revoked_at,expires_at").eq("id", data.range_id).maybeSingle();
+    if (liveLink(link)) return { dayId: link!.day_id, expires: link!.expires_at };
+  }
+  throw new ApiError(404, "Saved link is expired or revoked");
+}
+
+async function handleSavedShares(req: Request, id?: string) {
+  const db = adminClient();
+  if (id && req.method === "GET") {
+    const grant = await savedGrant(req, id);
+    if (!grant.golferId) throw new ApiError(404, "Passport unavailable");
+    const { data } = await db.from("golfers").select(
+      "id,slug,display_name,headline,bio,home_state,passport_mode",
+    )
+      .eq("id", grant.golferId).maybeSingle();
+    if (!data) throw new ApiError(404, "Passport unavailable");
+    return jsonResponse(200, await passportBundle(req, data, false));
+  }
+  const { user } = await requireReadyUser(req);
+  if (id && req.method === "DELETE") {
+    const { error } = await db.from("saved_shares").delete().eq("id", id).eq("user_id", user.id);
+    if (error) throw new ApiError(503, "Could not remove this link");
+    return jsonResponse(200, { removed: true });
+  }
+  if (!id && req.method === "POST") {
+    const body = await readJson(req);
+    const token = limitedString(body.token, 256, "Link");
+    const range = body.kind === "range";
+    const { data: grant } = await db.from(range ? "range_links" : "passport_share_tokens")
+      .select("id,revoked_at,expires_at").eq("token_hash", await sha256Hex(token)).maybeSingle();
+    if (!grant || !liveLink(grant)) throw new ApiError(404, "Link expired or unavailable");
+    const column = range ? "range_id" : "passport_id";
+    const { error } = await db.from("saved_shares").upsert(
+      { user_id: user.id, [column]: grant.id },
+      { onConflict: "user_id," + column, ignoreDuplicates: true },
+    );
+    if (error) throw new ApiError(503, "Could not save this link");
+    return jsonResponse(200, { saved: true });
+  }
+  if (!id && req.method === "GET") {
+    const { data, error } = await db.from("saved_shares").select(
+      "id,passport_share_tokens(revoked_at,expires_at,golfers(display_name)),range_links(revoked_at,expires_at,range_days(played_on,golfers(display_name)))",
+    ).eq("user_id", user.id).order("created_at", { ascending: false });
+    if (error) throw new ApiError(503, "Could not load saved links");
+    type Saved = {
+      id: string;
+      passport_share_tokens: null | {
+        revoked_at: string | null;
+        expires_at: string | null;
+        golfers: { display_name: string };
+      };
+      range_links: null | {
+        revoked_at: string | null;
+        expires_at: string;
+        range_days: { played_on: string; golfers: { display_name: string } };
+      };
+    };
+    const saved = [];
+    for (const row of data as unknown as Saved[]) {
+      const p = row.passport_share_tokens, r = row.range_links;
+      if (p && liveLink(p)) {
+        saved.push({
+          id: row.id,
+          kind: "passport",
+          title: p.golfers.display_name,
+          expires_at: p.expires_at,
+        });
+      }
+      if (r && liveLink(r)) {
+        saved.push({
+          id: row.id,
+          kind: "range",
+          title: r.range_days.golfers.display_name + " · " + r.range_days.played_on,
+          expires_at: r.expires_at,
+        });
+      }
+    }
+    return jsonResponse(200, { saved });
+  }
+  throw new ApiError(404, "Not found");
+}
+
+async function handleCoursePhoto(req: Request, postId: string) {
+  const db = adminClient();
+  const body = await readJson(req);
+  const { data: post } = await db.from("memories").select("course_id,golfer_id,publication_status")
+    .eq("id", postId).maybeSingle();
+  const unavailable = new ApiError(404, "Course photo unavailable");
+  if (!post?.course_id) throw unavailable;
+  const { data: golfer } = await db.from("golfers").select("passport_mode").eq("id", post.golfer_id)
+    .maybeSingle();
+  const shared = post.publication_status === "shared";
+  let allowed = shared && golfer?.passport_mode === "public";
+  if (!allowed && shared && body.share) {
+    allowed = (await activeShareToken(cleanString(body.share)))?.golfer_id === post.golfer_id;
+  }
+  if (!allowed && shared && body.saved) {
+    allowed = (await savedGrant(req, cleanString(body.saved))).golferId === post.golfer_id;
+  }
+  if (!allowed) {
+    allowed = await canEditGolfer((await optionalUser(req))?.id || null, post.golfer_id);
+  }
+  if (!allowed) throw unavailable;
+  const key = googleKey();
+  const { data: course } = await db.from("courses").select(
+    "name,city,state,country,source_place_id,verification_source",
+  )
+    .eq("id", post.course_id).maybeSingle();
+  if (!key || !course?.name) throw unavailable;
+  const placeId = course.verification_source === "google_places" && course.source_place_id;
+  if (!placeId && (!course.city || !course.state)) throw unavailable;
+  const { data: permitted } = await db.rpc("reserve_course_photo", {
+    daily_limit: Number(optionalEnv("JGP_COURSE_PHOTO_LIMIT") || 100),
+  });
+  if (!permitted) throw unavailable;
+  const places = "https://places.googleapis.com/v1/places";
+  const signal = AbortSignal.timeout(7500);
+  const fields = "photos,attributions,googleMapsUri";
+  // Distinguish provider failures after access is checked without returning upstream data.
+  const noPhoto = (code: string) => jsonResponse(404, { error: "Course photo unavailable", code });
+  try {
+    // Ask only for the course. No junior, dates, share IDs or story text go to Google.
+    const response = placeId
+      ? await fetch(places + "/" + encodeURIComponent(placeId), {
+        signal,
+        headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": fields },
+      })
+      : await fetch(places + ":searchText", {
+        method: "POST",
+        signal,
+        headers: {
+          "X-Goog-Api-Key": key,
+          "Content-Type": "application/json",
+          "X-Goog-FieldMask":
+            "places.photos,places.attributions,places.displayName,places.formattedAddress,places.googleMapsUri",
+        },
+        body: JSON.stringify({
+          textQuery: [course.name, course.city, course.state, course.country].filter(Boolean).join(
+            ", ",
+          ),
+          pageSize: 1,
+        }),
+      });
+    if (!response.ok) {
+      const failure = await response.json().catch(() => ({}));
+      const reason = String(failure.error?.details?.[0]?.reason || "");
+      const message = String(failure.error?.message || "");
+      // Only expose generic configuration categories, never upstream text, IDs or credentials.
+      const category = /leaked|compromised|revoked/i.test(message)
+        ? "revoked"
+        : /blocked|not authorized|restricted|not allowed/i.test(message)
+        ? "restricted"
+        : /invalid|expired|not valid/i.test(message)
+        ? "invalid"
+        : /billing/i.test(message)
+        ? "billing"
+        : /^(API_KEY_[A-Z_]+|BILLING_DISABLED|SERVICE_DISABLED|CONSUMER_INVALID|RATE_LIMIT_EXCEEDED)$/
+            .test(reason)
+        ? reason
+        : /referre?r/i.test(message)
+        ? "referrer"
+        : /disabled/i.test(message)
+        ? "disabled"
+        : String(response.status);
+      return noPhoto("details_" + category);
+    }
+    const payload = await response.json();
+    const place = placeId ? payload : payload.places?.[0];
+    const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (
+      !placeId && (!place || normalize(place.displayName?.text || "") !== normalize(course.name) ||
+        !normalize(place.formattedAddress || "").includes(normalize(course.city)))
+    ) return noPhoto("unmatched");
+    type Photo = {
+      name: string;
+      widthPx: number;
+      heightPx: number;
+      googleMapsUri: string;
+      authorAttributions?: { displayName: string; uri: string; photoUri: string }[];
+    };
+    const photos: Photo[] = place.photos || [];
+    const photo = photos.find((p) => p.widthPx > p.heightPx && p.googleMapsUri) || photos[0];
+    if (!photo) return noPhoto("no_photos");
+    if (!/^places\/[\w-]+\/photos\/[\w.=-]+$/.test(photo.name)) return noPhoto("format");
+    const source = photo.googleMapsUri || place.googleMapsUri;
+    if (!source) return noPhoto("missing_source");
+    const result = await fetch(
+      "https://places.googleapis.com/v1/" + photo.name +
+        "/media?maxWidthPx=960&skipHttpRedirect=true",
+      { signal, headers: { "X-Goog-Api-Key": key } },
+    );
+    if (!result.ok) return noPhoto("media_" + result.status);
+    const { photoUri } = await result.json();
+    if (!photoUri) return noPhoto("missing_url");
+    const out = jsonResponse(200, {
+      url: photoUri,
+      source,
+      authors: photo.authorAttributions || [],
+      providers: place.attributions || [],
+    });
+    out.headers.set("cache-control", "private, no-store");
+    return out;
+  } catch {
+    return noPhoto(signal.aborted ? "timeout" : "network");
+  }
+}
+
 async function handleRangeReview(req: Request) {
   const body = await readJson(req);
   const db = adminClient();
   const unavailable = new ApiError(404, "Range day unavailable or link expired");
   let dayId = cleanString(body.id);
   let lifetime = 300;
-  const guest = "token" in body;
-  if (guest) {
+  const guest = "token" in body || "saved" in body;
+  if (body.saved) {
+    const grant = await savedGrant(req, cleanString(body.saved));
+    if (!grant.dayId) throw unavailable;
+    dayId = grant.dayId;
+    lifetime = Math.min(lifetime, Math.floor((Date.parse(grant.expires) - Date.now()) / 1000));
+    if (lifetime < 1) throw unavailable;
+  } else if (guest) {
     const token = cleanString(body.token);
     if (!/^[a-zA-Z0-9_-]{43}$/.test(token)) throw unavailable;
     const { data: link, error } = await db.from("range_links")
@@ -2157,6 +2405,10 @@ async function route(req: Request) {
   const pathname = url.pathname.replace(/^\/passport-api/, "") || "/";
 
   if (req.method === "GET" && pathname === "/features") return handleFeatures();
+  const saved = pathname.match(/^\/saved(?:\/([a-f\d-]+))?$/);
+  if (saved) return handleSavedShares(req, saved[1]);
+  const coursePhoto = pathname.match(/^\/posts\/([a-f\d-]+)\/course-photo$/);
+  if (coursePhoto && req.method === "POST") return handleCoursePhoto(req, coursePhoto[1]);
   if (req.method === "POST" && pathname === "/range-days/review") return handleRangeReview(req);
   const rangeLink = pathname.match(/^\/range-days\/([\da-f-]+)\/links(?:\/([\da-f-]+)\/revoke)?$/);
   if (req.method === "POST" && rangeLink) {

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Explore a sample junior golf scrapbook with courses, stamps, memories and practice notes.">
+    <title>Sample passport | Junior Golf Passport</title>
+    <link rel="icon" href="/assets/stamps/course-played.svg">
+    <link rel="stylesheet" href="/styles.css?v=journey-2">
+    <link rel="stylesheet" href="/journal.css?v=journey-2">
+  </head>
+  <body class="profile-page sample-page">
+    <header class="journal-header">
+      <a class="brand" href="/?home=1"><span class="brand-mark" aria-hidden="true">JGP</span>Junior Golf Passport</a>
+      <a class="sample-start" href="/account/?mode=create">Start a passport →</a>
+    </header>
+    <main class="journal">
+      <div class="profile-hero">
+        <span class="profile-photo" aria-hidden="true">E</span>
+        <input id="profile-photo-input" type="file" accept="image/*" hidden>
+        <div class="profile-summary">
+          <p class="eyebrow" id="audience">Junior Golf Passport</p>
+
+          <h1>Opening passport…</h1>
+          <p class="profile-meta"></p>
+          <p class="profile-location" hidden></p>
+        </div>
+        <button class="button primary" id="quick-add-open" type="button" hidden>+ Add memory</button>
+        <a class="button primary" id="profile-sign-in-link" href="/account/" hidden>Sign in to edit</a>
+      </div>
+      <p class="share-status" id="share-status" role="status" aria-live="polite"></p>
+      <nav class="journal-tabs" aria-label="Passport">
+        <a href="#posts" data-passport-nav hidden>Scrapbook</a>
+        <a href="#courses" data-passport-nav hidden>Courses</a>
+        <a href="#practice" data-passport-nav hidden>Practice</a>
+        <a href="#shared" data-passport-nav hidden>Shared</a>
+      </nav>
+      <div id="journal-content" hidden>
+        <section id="posts" class="journal-page">
+          <div class="filter-info" id="filter-info" hidden><span></span><button type="button" data-state-filter="">Show all memories</button></div>
+          <div class="scrapbook-feed" id="scrapbook-feed"></div>
+        </section>
+        <section id="courses" class="journal-page" hidden>
+          <div class="section-heading"><p class="eyebrow">Course collection</p><h2>Courses played</h2></div>
+          <div id="map" class="passport-map-band" aria-label="Course map">
+            <iframe class="map-frame profile-map-frame" data-src="/Kara/map/?embed=profile" title="Interactive golf course map" loading="lazy"></iframe>
+          </div>
+          <div id="course-history">
+            <div class="course-chip-row" aria-label="Course filters"></div>
+            <div class="selected-course-panel" id="course-story-panel" aria-live="polite"></div>
+            <div class="course-card-grid course-history-grid"></div>
+          </div>
+        </section>
+        <section id="practice" class="journal-page" hidden>
+          <section class="training-section" id="training" hidden>
+            <p class="eyebrow">Private training</p><h2>Range days</h2>
+            <p>Open a session to review swings or share it separately.</p>
+            <div id="range-day-list"></div>
+          </section>
+          <section id="lessons"><p class="eyebrow">Practice journal</p><h2>Lessons learned</h2>
+            <button id="add-lesson" class="button secondary" type="button" hidden>+ Add practice note</button>
+            <div id="lesson-list"></div>
+          </section>
+          <section id="goals"><h2>Next targets</h2><div class="goal-list compact-goal-list"></div></section>
+        </section>
+        <section id="milestones" class="journal-page" hidden>
+          <section id="achievements"><p class="eyebrow">Highlights</p><h2>Milestones</h2><div class="achievement-grid achievement-ribbon-grid"></div></section>
+          <section id="resume" class="golf-resume"><h2>Golf résumé</h2><div id="golf-resume-content"></div></section>
+        </section>
+        <div class="journal-bottom"><a href="#milestones">Milestones &amp; golf résumé →</a><a href="#posts">Scrapbook ↑</a></div>
+      </div>
+    </main>
+    <footer><strong>Fictional sample passport</strong> · <a href="/account/?mode=create">Start your own</a> · <a href="/?home=1">Home</a></footer>
+    <script src="/sample/example.js"></script>
+    <script src="/journal.js?v=journey-2"></script>
+    <script src="/app.js?v=journey-2"></script>
+  </body>
+</html>

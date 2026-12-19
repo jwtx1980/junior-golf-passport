@@ -366,7 +366,7 @@
     const storageKey = "kara-walker-golfed-states-map-courses-v1";
     const svgNS = "http://www.w3.org/2000/svg";
     let liveCourses = [];
-    let userCourses = loadUserCourses();
+    let userCourses = isProfileEmbed ? [] : loadUserCourses();
     let selectedCourseId = null;
     let selectedStateCode = null;
 

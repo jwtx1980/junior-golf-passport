@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" font-family="Arial,sans-serif" font-weight="900" text-anchor="middle">
+<title>Sand crab</title>
+<circle cx="60" cy="60" r="57" fill="#153d32" stroke="#fff9df" stroke-width="5"/>
+<circle cx="60" cy="60" r="49" fill="#ffe0a2" stroke="#fff5d6" stroke-width="2"/>
+<path d="M13 71Q60 46 107 71Q95 110 60 109Q24 110 13 71" fill="#6aab68"/>
+<g stroke="#163c32" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"><path d="M40 64L30 73m9-16H24l-5 6m62 1 10 8M82 57h15l6 5M36 53q-25-1-18-28l10 9 4-14q17 7 7 30m42 4q27 0 19-30l-9 11-6-14q-15 9-4 32" fill="#ff7353"/><ellipse cx="60" cy="56" rx="27" ry="19" fill="#ff7858"/><circle cx="51" cy="39" r="8" fill="white"/><circle cx="69" cy="39" r="8" fill="white"/><path d="M52 39v1m15-1v1M52 57q8 11 16 0" fill="none"/></g>
+<path d="M7 70Q60 76 113 70L108 96Q60 104 12 96Z" fill="#134333" stroke="#fff8da" stroke-width="3"/>
+<text x="60" y="90" font-size="13" textLength="82.8" lengthAdjust="spacingAndGlyphs" fill="#fff8da">SAND CRAB</text>
+</svg>

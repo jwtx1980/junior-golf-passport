@@ -1,26 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80" role="img" aria-labelledby="title">
-  <title id="title">Broke 100 stamp</title>
-  <defs>
-    <filter id="rough-100">
-      <feTurbulence type="fractalNoise" baseFrequency="0.88" numOctaves="2" seed="65" result="noise"/>
-      <feDisplacementMap in="SourceGraphic" in2="noise" scale="0.65"/>
-    </filter>
-    <style>
-      .ink{fill:none;stroke:#d8634b;stroke-linecap:round;stroke-linejoin:round}
-      .fill{fill:#d8634b}
-      .text{fill:#d8634b;font-family:Inter,Arial,sans-serif;font-weight:950;letter-spacing:1px}
-    </style>
-  </defs>
-  <g filter="url(#rough-100)" opacity=".93">
-    <circle class="ink" cx="40" cy="40" r="35" stroke-width="3.2"/>
-    <circle class="ink" cx="40" cy="40" r="29" stroke-width="1.5" stroke-dasharray="3 3"/>
-    <text class="text" x="40" y="46" text-anchor="middle" font-size="24">100</text>
-    <path class="ink" d="M22 50l12-8 8 6 14-12" stroke-width="3"/>
-    <path class="ink" d="M21 31h38M21 54h38" stroke-width="1.5" opacity=".45" stroke-dasharray="5 5"/>
-    <path class="ink" d="M31 24l-4 8M49 24l4 8" stroke-width="1.6"/>
-    <text class="text" x="40" y="18" text-anchor="middle" font-size="7">BROKE</text>
-    <text class="text" x="40" y="66" text-anchor="middle" font-size="6">MILESTONE</text>
-    <circle class="fill" cx="18" cy="43" r="1" opacity=".38"/>
-    <circle class="fill" cx="62" cy="52" r=".9" opacity=".36"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" font-family="Arial,sans-serif" font-weight="900" text-anchor="middle">
+<title>Broke 100</title>
+<circle cx="60" cy="60" r="57" fill="#153d32" stroke="#fff9df" stroke-width="5"/>
+<circle cx="60" cy="60" r="49" fill="#ffcc72" stroke="#fff5d6" stroke-width="2"/>
+<path d="M13 71Q60 46 107 71Q95 110 60 109Q24 110 13 71" fill="#6aab68"/>
+<g stroke="#163c32" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"><path d="M16 50L34 45 29 20 48 29 59 12 71 31 95 18 89 42 107 54 81 60 77 80H35Z" fill="#fff3d4"/><text stroke="none" font-size="34" x="60" y="58" fill="#133c34">100</text></g>
+<path d="M7 70Q60 76 113 70L108 96Q60 104 12 96Z" fill="#134333" stroke="#fff8da" stroke-width="3"/>
+<text x="60" y="90" font-size="13" textLength="82.8" lengthAdjust="spacingAndGlyphs" fill="#fff8da">BROKE 100</text>
 </svg>

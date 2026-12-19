@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" role="img" font-family="Arial,sans-serif" font-weight="900" text-anchor="middle">
+<title>Putt wizard</title>
+<circle cx="60" cy="60" r="57" fill="#153d32" stroke="#fff9df" stroke-width="5"/>
+<circle cx="60" cy="60" r="49" fill="#cfc4f8" stroke="#fff5d6" stroke-width="2"/>
+<path d="M13 71Q60 46 107 71Q95 110 60 109Q24 110 13 71" fill="#6aab68"/>
+<g stroke="#163c32" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"><circle cx="60" cy="48" r="25" fill="#fffdf5"/><path d="M45 33l2 2m-8 6 2 2m14-14 2 2m-9 8 2 2" stroke="#a2beb6"/><path d="M41 45h38M44 45q1 18 14 2m4 0q14 16 14-2" fill="#12382f"/><path d="M54 60q7 7 14-1" fill="none"/><path d="M31 33L65 8 78 32Z" fill="#8c7dcc"/><path d="M27 33h60" stroke-width="6"/></g>
+<path d="M7 70Q60 76 113 70L108 96Q60 104 12 96Z" fill="#134333" stroke="#fff8da" stroke-width="3"/>
+<text x="60" y="90" font-size="13" textLength="88" lengthAdjust="spacingAndGlyphs" fill="#fff8da">PUTT WIZARD</text>
+</svg>

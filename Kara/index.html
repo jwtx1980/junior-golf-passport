@@ -17,123 +17,100 @@
     <meta property="og:image" content="https://juniorgolfpassport.com/assets/junior-golf-hero.jpg">
     <link rel="preconnect" href="https://znstslovujtpmydnrcxf.functions.supabase.co" crossorigin>
     <link rel="preconnect" href="https://znstslovujtpmydnrcxf.supabase.co" crossorigin>
-    <link rel="stylesheet" href="/styles.css?v=range-days-1">
+    <link rel="stylesheet" href="/styles.css?v=journey-2">
+    <link rel="stylesheet" href="/journal.css?v=journey-2">
+    <link rel="icon" href="/assets/stamps/course-played.svg" type="image/svg+xml">
+    <link rel="preload" href="/app.js?v=journey-2" as="script">
   </head>
   <body class="profile-page" data-golfer-slug="kara">
-    <div class="edit-mode-bar" id="edit-mode-bar" hidden>
-      &#9998; Editing mode — your changes save to this passport
-    </div>
-    <header class="site-header">
-      <a class="brand" href="/">
-        <span class="brand-mark" aria-hidden="true">JGP</span>
-        <span>Junior Golf Passport</span>
-      </a>
-      <nav aria-label="Primary">
-        <a href="#posts" data-passport-nav hidden>Memories</a>
-        <a href="#map" data-passport-nav hidden>Map</a>
-        <a href="#resume" data-passport-nav hidden>Golf Resume</a>
-        <a href="#course-history" data-passport-nav hidden>History</a>
-        <a href="/account/?return=/Kara/" id="nav-sign-in-link">Sign In</a>
-      </nav>
-    </header>
 
-    <main>
-      <section class="profile-hero profile-masthead">
-        <div class="profile-card passport-card">
-          <button class="profile-photo" id="profile-photo-button" type="button" aria-label="View golfer profile photo">J</button>
-          <input id="profile-photo-input" type="file" accept="image/*" hidden>
-          <div class="profile-summary">
-            <h1>Loading Passport</h1>
-            <p class="profile-meta">Junior Golf Passport</p>
-            <p class="profile-location" hidden></p>
-            <p class="profile-bio">
-              Opening this golfer's approved memories and milestones.
-            </p>
-            <div class="profile-actions">
-              <button class="button primary" id="share-button" type="button" hidden>Share Page</button>
-              <a class="button secondary" id="profile-sign-in-link" href="/account/?return=/Kara/">Sign In to Edit</a>
-              <button class="button primary profile-edit-action" id="quick-add-open" type="button" hidden>+ Add Memory</button>
-              <button class="button secondary profile-edit-action" id="profile-edit-open" type="button" hidden>Edit Profile</button>
-              <a class="button secondary profile-edit-action" id="profile-account-link" href="/account/" hidden>Account</a>
-              <button class="button secondary profile-edit-action" id="profile-sign-out" type="button" hidden>Sign Out</button>
-            </div>
-            <p class="share-status" id="share-status" role="status" aria-live="polite"></p>
+    <header class="journal-header">
+      <a class="brand" href="/?home=1"><span class="brand-mark" aria-hidden="true">JGP</span>Junior Golf Passport</a>
+      <div class="journal-links">
+        <a href="/account/?open=1" id="nav-sign-in-link">Sign in</a>
+        <details class="switcher" id="switcher" hidden>
+          <summary id="switch-name">My account</summary>
+          <div class="switch-body">
+            <div id="switch-golfers"></div>
+            <button id="profile-edit-open" type="button" hidden>Edit profile</button>
+            <a id="profile-account-link" href="/account/" hidden>Account &amp; privacy</a>
+            <button id="profile-sign-out" type="button" hidden>Sign out</button>
           </div>
+        </details>
+        <a id="back-to-owner" hidden>Exit preview</a>
+        <button id="save-shared" type="button" hidden>Save link</button>
+      </div>
+    </header>
+    <main class="journal">
+      <div class="profile-hero">
+        <button class="profile-photo" id="profile-photo-button" type="button" aria-label="View golfer profile">J</button>
+        <input id="profile-photo-input" type="file" accept="image/*" hidden>
+        <div class="profile-summary">
+          <p class="eyebrow" id="audience">Junior Golf Passport</p>
+          <span id="edit-mode-bar" hidden>Editing</span>
+          <h1>Opening passport…</h1>
+          <p class="profile-meta"></p>
+          <p class="profile-location" hidden></p>
         </div>
-      </section>
-
-      <section class="profile-section training-section" id="training" hidden>
-        <p class="eyebrow">Private training</p>
-        <h2>Range days</h2>
-        <p>Open a session to share it separately from this passport.</p>
-        <div id="range-day-list"></div>
-      </section>
-
-      <section class="profile-section scrapbook-feed-section" id="posts" data-passport-content hidden>
-        <div class="section-heading compact-heading">
-          <p class="eyebrow">Golf scrapbook</p>
-          <h2>Latest memories</h2>
-        </div>
-        <div class="scrapbook-feed" id="scrapbook-feed">
-          <p class="empty-state">Loading memories...</p>
-        </div>
-      </section>
-
-      <section class="passport-map-band" id="map" aria-label="Golfer course map" data-passport-content hidden>
-        <iframe
-          class="map-frame profile-map-frame"
-          src="/Kara/map/?embed=profile"
-          title="Interactive golf course map"
-          loading="lazy"
-        ></iframe>
-      </section>
-
-      <section class="profile-section golf-resume" id="resume" data-passport-content hidden>
-        <div class="section-heading compact-heading">
-          <p class="eyebrow">Recruiting view</p>
-          <h2>Golf Resume</h2>
-        </div>
-        <div id="golf-resume-content"></div>
-      </section>
-
-      <section class="profile-content-layout" id="course-history" data-passport-content hidden>
-        <div class="profile-main-column">
-          <section class="profile-section compact-profile-section" id="courses">
-            <div class="section-heading compact-heading">
-              <p class="eyebrow">Course history</p>
-              <h2>Courses played.</h2>
-            </div>
+        <button class="button primary" id="quick-add-open" type="button" hidden>+ Add memory</button>
+        <a class="button primary" id="profile-sign-in-link" href="/account/" hidden>Sign in to edit</a>
+      </div>
+      <p class="share-status" id="share-status" role="status" aria-live="polite"></p>
+      <nav class="journal-tabs" aria-label="Passport">
+        <a href="#posts" data-passport-nav hidden>Scrapbook</a>
+        <a href="#courses" data-passport-nav hidden>Courses</a>
+        <a href="#practice" data-passport-nav hidden>Practice</a>
+        <a href="#shared" data-passport-nav hidden>Shared</a>
+      </nav>
+      <div id="journal-content" hidden>
+        <section id="posts" class="journal-page">
+          <div class="filter-info" id="filter-info" hidden><span></span><button type="button" data-state-filter="">Show all memories</button></div>
+          <div class="scrapbook-feed" id="scrapbook-feed"></div>
+        </section>
+        <section id="courses" class="journal-page" hidden>
+          <div class="section-heading"><p class="eyebrow">Course collection</p><h2>Courses played</h2></div>
+          <div id="map" class="passport-map-band" aria-label="Course map">
+            <iframe class="map-frame profile-map-frame" data-src="/Kara/map/?embed=profile" title="Interactive golf course map" loading="lazy"></iframe>
+          </div>
+          <div id="course-history">
             <div class="course-chip-row" aria-label="Course filters"></div>
-            <div class="course-card-grid course-history-grid">
-              <p class="empty-state">Loading courses...</p>
-            </div>
             <div class="selected-course-panel" id="course-story-panel" aria-live="polite"></div>
+            <div class="course-card-grid course-history-grid"></div>
+          </div>
+        </section>
+        <section id="practice" class="journal-page" hidden>
+          <section class="training-section" id="training" hidden>
+            <p class="eyebrow">Private training</p><h2>Range days</h2>
+            <p>Open a session to review swings or share it separately.</p>
+            <div id="range-day-list"></div>
           </section>
-
-        </div>
-        <aside class="profile-side-column">
-          <section class="profile-section compact-profile-section" id="achievements">
-            <div class="section-heading compact-heading">
-              <p class="eyebrow">Achievements</p>
-              <h2>Milestones</h2>
-            </div>
-            <div class="achievement-grid achievement-ribbon-grid">
-              <p class="empty-state">Loading achievements...</p>
-            </div>
+          <section id="lessons"><p class="eyebrow">Practice journal</p><h2>Lessons learned</h2>
+            <button id="add-lesson" class="button secondary" type="button" hidden>+ Add practice note</button>
+            <div id="lesson-list"></div>
           </section>
-
-          <section class="profile-section compact-profile-section" id="goals">
-            <div class="section-heading compact-heading">
-              <p class="eyebrow">Goals</p>
-              <h2>Next targets</h2>
+          <section id="goals"><h2>Next targets</h2><div class="goal-list compact-goal-list"></div></section>
+        </section>
+        <section id="shared" class="journal-page" hidden>
+          <div class="share-layout">
+            <div class="share-sheet">
+              <p class="eyebrow">Shared by me</p><h2>Passport links</h2>
+              <p id="share-description"></p>
+              <div class="journal-actions">
+                <a class="button secondary" id="preview-link">Preview as a visitor</a>
+                <button class="button primary" id="share-button" type="button" hidden>Create Share Link</button>
+              </div>
+              <div id="sent-links" aria-live="polite"></div>
+              <div id="sent-training"></div>
             </div>
-            <div class="goal-list compact-goal-list">
-              <p class="empty-state">Loading goals...</p>
-            </div>
-          </section>
-        </aside>
-      </section>
-
+            <div class="share-sheet"><p class="eyebrow">Shared with me</p><h2>Saved links</h2><div id="received-links"></div></div>
+          </div>
+        </section>
+        <section id="milestones" class="journal-page" hidden>
+          <section id="achievements"><p class="eyebrow">Highlights</p><h2>Milestones</h2><div class="achievement-grid achievement-ribbon-grid"></div></section>
+          <section id="resume" class="golf-resume"><h2>Golf résumé</h2><div id="golf-resume-content"></div></section>
+        </section>
+        <div class="journal-bottom"><a href="#milestones">Milestones &amp; golf résumé →</a><a href="#posts">Scrapbook ↑</a></div>
+      </div>
     </main>
 
     <div class="profile-photo-modal" id="profile-photo-modal" hidden>
@@ -174,7 +151,7 @@
       <section class="quick-add-modal" role="dialog" aria-modal="true" aria-labelledby="quick-add-title">
         <header class="quick-add-header">
           <span class="quick-add-header-spacer" aria-hidden="true"></span>
-          <h2 id="quick-add-title">Add a Golf Memory</h2>
+          <h2 id="quick-add-title">Add a memory</h2>
           <button class="icon-button" id="quick-add-close" type="button" aria-label="Close quick add">&times;</button>
         </header>
 
@@ -185,23 +162,23 @@
               <input id="quick-add-date" type="date">
             </label>
             <label>
-              <span>Course search</span>
+              <span>Course (optional)</span>
               <input id="quick-add-course" type="text" placeholder="Pine Ridge Golf Course, Paris, TX">
             </label>
           </div>
           <label>
-            <span>Enter a story</span>
-            <textarea id="quick-add-note" rows="5" placeholder="Describe today's round or memory..."></textarea>
+            <span id="note-label">What do you want to remember?</span>
+            <textarea id="quick-add-note" rows="3" placeholder="Who was there? What happened?"></textarea>
           </label>
           <label class="quick-photo-drop">
             <span>Photos</span>
             <input id="quick-add-photo" type="file" accept="image/*" multiple>
             <span class="quick-photo-preview" id="quick-photo-preview">Add optional photos</span>
           </label>
-          <div class="quick-add-actions">
-            <button class="button secondary" id="quick-save-manual" type="button">Save Manually</button>
-            <button class="button secondary" id="quick-copy-ai-prompt" type="button">Copy Free AI Prompt</button>
-            <button class="button primary" id="quick-draft-ai" type="button" aria-describedby="quick-compose-status">Draft with AI</button>
+          <div class="quick-add-actions compose-actions">
+            <button class="button primary" id="quick-save-manual" type="button">Review &amp; add stamps →</button>
+            <button class="button secondary" id="quick-draft-ai" type="button" aria-describedby="quick-compose-status" hidden>Draft with AI</button>
+            <button class="button secondary" id="quick-copy-ai-prompt" type="button">Copy AI prompt</button>
           </div>
           <p class="quick-add-status quick-compose-status" id="quick-compose-status" role="status" aria-live="polite"></p>
         </div>
@@ -209,7 +186,7 @@
         <div class="quick-add-body" id="quick-review-panel" hidden>
           <div class="quick-review-card">
             <p class="eyebrow">Review</p>
-            <h3>Save the scrapbook memory.</h3>
+            <h3>Make it yours</h3>
             <div class="quick-add-row">
               <label>
                 <span>Course</span>
@@ -238,11 +215,14 @@
               <span>Story</span>
               <textarea id="quick-review-story" rows="6"></textarea>
             </label>
-            <div class="quick-add-row">
+            <details class="quick-tournament-fields" id="round-fields">
+              <summary>Round details · score, holes and tees</summary>
+              <div class="quick-add-row">
               <label><span>Score</span><input id="quick-review-score" type="number" min="1" max="300"></label>
               <label><span>Holes</span><select id="quick-review-holes"><option value="">Not recorded</option><option value="9">9</option><option value="18">18</option></select></label>
             </div>
             <label><span>Tees</span><input id="quick-review-tees" type="text" maxlength="80" placeholder="Optional tee name"></label>
+            </details>
             <details class="quick-tournament-fields">
               <summary>Add tournament details</summary>
               <label><span>Event</span><input id="quick-review-event" type="text" maxlength="160"></label>
@@ -251,6 +231,7 @@
                 <label><span>Finish</span><input id="quick-review-finish" type="text" maxlength="80"></label>
               </div>
             </details>
+            <label class="lesson-choice"><input type="checkbox" id="lesson-choice"> Save in Practice as a lesson</label>
             <div class="quick-ribbon-suggestions" id="quick-ribbon-suggestions" hidden></div>
             <label>
               <span>Photo caption</span>
@@ -307,9 +288,8 @@
     <footer>
       <p>&copy; 2026 Junior Golf Passport. Junior profiles are parent-managed.</p>
       <nav aria-label="Footer">
-        <a href="/">Home</a>
-        <a href="/golfers/">Golfers</a>
-        <a href="/#about">About Junior Golf Passport</a>
+        <a href="/?home=1">Home</a>
+        <a href="/sample/">Sample passport</a>
         <a href="/privacy/">Privacy</a>
         <a href="/terms/">Terms</a>
         <a href="/support/">Support</a>
@@ -318,6 +298,8 @@
     <script src="/assets/vendor/supabase.js"></script>
     <script src="/assets/vendor/supabase-global.js"></script>
     <script src="/config.js"></script>
-    <script src="/app.js?v=range-days-1"></script>
+    <script src="/saved.js"></script>
+    <script src="/journal.js?v=journey-2"></script>
+    <script src="/app.js?v=journey-2"></script>
   </body>
 </html>

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#98c8cc"/><stop offset="1" stop-color="#ffebc2"/></linearGradient>
+ <path id="fir" d="M-3 0v-31h-25l14-27h-8l15-28h-6L0-119l14 33H8l15 28h-8l15 27H4V0Z"/>
+</defs>
+<rect width="800" height="450" fill="url(#sky)"/>
+<circle cx="193" cy="127" r="61" fill="#fff2be"/>
+<path d="M0 209L123 151 216 202 397 82 591 188 702 112 800 130V266H0Z" fill="#789f94"/>
+<path d="M0 200Q92 128 262 205T581 185 800 154V270H0Z" fill="#3d7967"/>
+<path d="M0 238Q116 185 309 229T800 200V450H0Z" fill="#559d5f"/>
+<g fill="#195443"><use href="#fir" transform="translate(0 248) scale(1.33)"/><use href="#fir" transform="translate(35 241) scale(0.98)"/><use href="#fir" transform="translate(70 227) scale(0.87)"/><use href="#fir" transform="translate(105 218) scale(1.13)"/><use href="#fir" transform="translate(140 223) scale(0.84)"/><use href="#fir" transform="translate(175 237) scale(0.64)"/><use href="#fir" transform="translate(210 247) scale(0.91)"/><use href="#fir" transform="translate(245 244) scale(0.70)"/><use href="#fir" transform="translate(280 231) scale(0.42)"/><use href="#fir" transform="translate(315 219) scale(0.68)"/><use href="#fir" transform="translate(350 220) scale(0.56)"/><use href="#fir" transform="translate(385 233) scale(0.22)"/><use href="#fir" transform="translate(420 246) scale(0.43)"/><use href="#fir" transform="translate(455 247) scale(0.54)"/><use href="#fir" transform="translate(490 235) scale(0.29)"/><use href="#fir" transform="translate(525 222) scale(0.58)"/><use href="#fir" transform="translate(560 219) scale(0.78)"/><use href="#fir" transform="translate(595 229) scale(0.51)"/><use href="#fir" transform="translate(630 243) scale(0.71)"/><use href="#fir" transform="translate(665 248) scale(1.00)"/><use href="#fir" transform="translate(700 239) scale(0.74)"/><use href="#fir" transform="translate(735 225) scale(0.86)"/><use href="#fir" transform="translate(770 218) scale(1.20)"/><use href="#fir" transform="translate(805 225) scale(0.98)"/></g>
+<path d="M0 293Q120 211 387 256T800 233V450H0Z" fill="#84b860"/>
+<ellipse cx="498" cy="296" rx="219" ry="46" fill="#c1d972"/>
+<ellipse cx="590" cy="310" rx="15" ry="5" fill="#194536"/>
+<path d="M590 310V115" stroke="#fff9dd" stroke-width="6"/>
+<path d="M586 116l-102 30 102 22Z" fill="#d65432"/>
+<path d="M0 308Q181 254 335 315T800 294V450H0Z" fill="#add162"/>
+<path d="M82 450Q303 67 589 287" stroke="#fff9a0" stroke-width="6" fill="none" stroke-dasharray="12 12"/><circle cx="254" cy="251" r="13" fill="#fff"/><path fill="#193d33" d="M0 402H171L203 450H0Z"/>
+</svg>
