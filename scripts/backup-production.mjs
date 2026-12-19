@@ -30,6 +30,8 @@ const tables = [
   "ai_requests",
   "memory_stamps",
   "passport_share_tokens",
+  "range_days",
+  "range_links",
 ];
 const manifest = {
   format_version: 2,

@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>Range day | Junior Golf Passport</title>
+  <link rel="stylesheet" href="/styles.css?v=range-days-1">
+  <link rel="stylesheet" href="training.css">
+  <script src="/config.js" defer></script>
+  <script src="/assets/vendor/supabase.js" defer></script>
+  <script src="/assets/vendor/supabase-global.js" defer></script>
+  <script src="training.js" type="module"></script>
+</head>
+<body>
+  <header class="shell mast">
+    <a class="brand" href="/"><span class="brand-mark">JGP</span> Junior Golf Passport</a>
+    <button class="button primary" id="manage" hidden>Share session</button>
+    <span class="private" id="private" hidden>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M7 10V7a5 5 0 0110 0v3"/></svg>
+      <span>Shared review</span>
+    </span>
+  </header>
+  <div class="shell status" id="status" role="status">
+    <h1>Range day</h1>
+    <p id="notice">Opening the session…</p>
+    <noscript>Enable JavaScript to open a private review.</noscript>
+    <a id="signin" class="button primary" hidden>Sign in</a>
+    <button class="button secondary" id="retry" hidden>Try again</button>
+  </div>
+
+  <main hidden id="review">
+    <section class="lead">
+      <div class="shell cover">
+        <div class="story">
+          <p class="kicker">JW Golf <span></span> <time id="date"></time></p>
+          <h1><span id="name"></span> <em>range day</em></h1>
+          <p id="summary"></p>
+          <h2 id="headline"></h2>
+          <p id="strength"></p>
+          <button id="watch" aria-haspopup="dialog"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M4 2L16 9L4 16Z" fill="currentColor"/></svg> Watch highlights <span id="duration"></span></button>
+        </div>
+        <figure>
+          <img id="hero" alt="Golfer holding a high finish with an early ball flight trace." width="720" height="876">
+          <figcaption id="fastest"></figcaption>
+        </figure>
+      </div>
+    </section>
+    <nav class="jump" aria-label="Session sections">
+      <div class="shell">
+        <button data-jump="replay">Swing replay</button>
+        <button data-jump="numbers">Radar</button>
+        <button data-jump="yardage">Clubs</button>
+        <button data-jump="practice">Next practice</button>
+      </div>
+    </nav>
+
+    <section id="replay" class="shell block">
+      <p class="kicker">01 <span></span> Swing replay</p>
+      <h2>Compare two swings</h2>
+      <div class="pairs" id="pairs" role="group" aria-label="Swing comparisons"></div>
+      <div class="split">
+        <div class="player">
+          <div class="views">
+            <div><p id="left"></p><canvas id="a"></canvas></div>
+            <div><p id="right"></p><canvas id="b"></canvas></div>
+          </div>
+          <p id="loading" role="status"></p>
+          <div class="controls">
+            <button id="play" disabled>Play ½×</button>
+            <input id="scrub" type="range" step="1" aria-label="Time for both swings">
+            <output id="time" for="scrub"></output>
+          </div>
+          <div id="steps" role="group" aria-label="Jump to a swing position"></div>
+          <label class="trace"><input id="trace" type="checkbox" checked> Trace early flight</label>
+        </div>
+        <div id="analysis" aria-live="polite"></div>
+      </div>
+      <details class="fineprint">
+        <summary>How to read the replay</summary>
+        <p id="timing"></p><p id="caution"></p>
+        <button class="text-link" id="preview">Open three-frame preview ↗</button>
+      </details>
+    </section>
+
+    <section class="tinted" id="numbers">
+      <div class="shell block">
+        <p class="kicker">02 <span></span> Radar readings</p>
+        <h2>5-wood vs. driver</h2>
+        <div class="split">
+          <div>
+            <p id="speed" class="intro"></p>
+            <div id="medians"></div>
+            <p class="note">Medians include all attempts with a reading. The ratio is the median of individual ball speeds divided by club speeds.</p>
+          </div>
+          <figure id="chart">
+            <div class="legend"><b>● &nbsp;5-wood</b> <b>◆ &nbsp;Driver</b></div>
+            <div id="plot"></div>
+            <figcaption class="note" id="window"></figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="shell block" id="yardage">
+      <p class="kicker">03 <span></span> By club</p>
+      <h2>Estimated carry</h2>
+      <p id="warning"></p>
+      <p class="note" id="model"></p>
+      <p>Open a club to see each shot and which readings fell outside the model’s limits.</p>
+      <div id="clubs"></div>
+      <aside id="card">
+        <h3>Range card</h3>
+        <p>Practice targets in yards. Check the first bounce against a measured marker.</p>
+        <dl id="targets"></dl>
+        <div class="actions">
+          <button class="button primary" id="quick">Save quick card</button>
+          <button class="button secondary" id="detailed">Save detailed card</button>
+        </div>
+        <p id="download-status" role="status"></p>
+      </aside>
+    </section>
+
+    <section id="practice" class="tinted">
+      <div class="shell block">
+        <p class="kicker">04 <span></span> Next practice</p>
+        <h2 id="experiment"></h2>
+        <div class="split">
+          <div>
+            <p class="intro" id="focus"></p>
+            <p id="plan"></p>
+            <p id="criteria"></p>
+            <p id="repeat"></p>
+          </div>
+          <div class="score">
+            <h3>Driver test</h3>
+            <p class="note">Entries stay on this page until you reload or leave. Save a CSV to keep them.</p>
+            <details id="scorecard">
+              <summary>Score the test</summary>
+              <table>
+                <thead><tr><th>#</th><th>Grip</th><th>Ball mph</th><th>Launch °</th><th>Point</th></tr></thead>
+                <tbody id="rows"></tbody>
+              </table>
+              <p id="result" role="status"></p>
+              <div class="actions">
+                <button class="button primary" id="save">Save CSV</button>
+                <button class="button secondary" id="clear">Clear test</button>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </section>
+    <footer class="shell mast"><span>Junior Golf Passport</span><button class="text-link" data-jump="review">Back to top ↑</button></footer>
+  </main>
+
+  <dialog id="film" aria-labelledby="film-title">
+    <div class="mast"><h2 id="film-title">Range highlights</h2><button class="close">Close</button></div>
+    <video id="video" playsinline controls crossorigin="anonymous" preload="none" aria-label="Session highlights"></video>
+    <p role="status" id="video-error"></p>
+    <details id="description"><summary>Read the reel</summary></details>
+  </dialog>
+  <dialog id="still" aria-label="Swing preview">
+    <div class="mast"><h2>Swing preview</h2><button class="close">Close</button></div>
+    <img alt="Three frames from the range session">
+    <p role="status"></p>
+  </dialog>
+  <dialog id="share" aria-labelledby="share-title">
+    <div class="mast"><h2 id="share-title">Share this range day</h2><button class="close">Close</button></div>
+    <p>Anyone with the link can view this session and save its media for 30 days. The rest of the passport stays separate.</p>
+    <form id="create">
+      <label>Private label<input maxlength="60" placeholder="Coach" id="label" required></label>
+      <button class="button primary">Create link</button>
+    </form>
+    <div id="created" hidden>
+      <label>Copy this link before closing<input readonly id="url"></label>
+      <button class="button secondary" id="copy">Copy link</button>
+    </div>
+    <p id="share-status" role="status"></p>
+    <h3>Active links</h3>
+    <div id="links"></div>
+    <p class="note">Revoking stops new visits. Media already opened may remain available for five minutes. Saved copies stay on the viewer’s device.</p>
+  </dialog>
+</body>
+</html>

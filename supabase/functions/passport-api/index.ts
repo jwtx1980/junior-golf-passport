@@ -1603,6 +1603,7 @@ async function passportBundle(
     roundsResult,
     tournamentsResult,
     courseHistoryResult,
+    rangeDays,
   ] = await Promise.all([
     postIds.length ? achievementsQuery : empty,
     goalsQuery,
@@ -1610,6 +1611,10 @@ async function passportBundle(
     postIds.length ? roundsQuery : empty,
     postIds.length ? tournamentsQuery : empty,
     courseHistoryQuery,
+    owner
+      ? adminClient().from("range_days").select("id,played_on,headline")
+        .eq("golfer_id", golferId).order("played_on", { ascending: false })
+      : empty,
   ]);
   for (
     const result of [
@@ -1658,6 +1663,7 @@ async function passportBundle(
   return {
     golfer: safeGolfer(golfer),
     owner,
+    ...(owner ? { range_days: rangeDays.data || [] } : {}),
     posts,
     photos: signedPhotoRows.map((photo) =>
       safePhoto(
@@ -2025,6 +2031,89 @@ async function handleRevokeShare(req: Request, golferId: string, shareId: string
   return jsonResponse(200, { revoked: true });
 }
 
+// Range-day links are independent of passport visibility and passport tokens.
+// Accept the secret in the POST body so it stays out of request URLs.
+async function handleRangeReview(req: Request) {
+  const body = await readJson(req);
+  const db = adminClient();
+  const unavailable = new ApiError(404, "Range day unavailable or link expired");
+  let dayId = cleanString(body.id);
+  let lifetime = 300;
+  const guest = "token" in body;
+  if (guest) {
+    const token = cleanString(body.token);
+    if (!/^[a-zA-Z0-9_-]{43}$/.test(token)) throw unavailable;
+    const { data: link, error } = await db.from("range_links")
+      .select("day_id,expires_at").eq("token_hash", await sha256Hex(token))
+      .is("revoked_at", null).maybeSingle();
+    if (error) throw new ApiError(503, "Couldn't check this link");
+    if (!link) throw unavailable;
+    lifetime = Math.min(lifetime, Math.floor((Date.parse(link.expires_at) - Date.now()) / 1000));
+    if (lifetime < 1) throw unavailable;
+    dayId = link.day_id;
+  } else {
+    await requireRangeEditor(req, dayId);
+  }
+  const { data: day, error } = await db.from("range_days")
+    .select("report,media").eq("id", dayId).maybeSingle();
+  if (error) throw new ApiError(503, "Couldn't load the session");
+  if (!day) throw unavailable;
+
+  const files = day.media as string[];
+  if (files.some((file) => !/^[a-zA-Z0-9_-]+\.(jpg|mp4|png)$/.test(file))) {
+    throw new ApiError(500, "Invalid session files");
+  }
+  const media: Record<string, string> = {};
+  if (files.length) {
+    const { data: urls, error } = await db.storage.from("range-days")
+      .createSignedUrls(files.map((file) => `${dayId}/${file}`), lifetime);
+    if (error) throw new ApiError(503, "Couldn't open session media");
+    for (const item of urls || []) {
+      const url = clientFacingSignedUrl(item.signedUrl ?? undefined, req);
+      if (url && item.path) media[item.path.split("/")[1]] = url;
+    }
+  }
+  let links;
+  if (!guest) {
+    const result = await db.from("range_links").select("id,label,created_at,expires_at")
+      .eq("day_id", dayId).is("revoked_at", null).gt("expires_at", new Date().toISOString())
+      .order("created_at", { ascending: false });
+    if (result.error) throw new ApiError(503, "Couldn't load active links");
+    links = result.data;
+  }
+  const response = jsonResponse(200, { report: day.report, media, lifetime, links });
+  response.headers.set("cache-control", "private, no-store");
+  return response;
+}
+
+async function requireRangeEditor(req: Request, dayId: string) {
+  const { user } = await requireReadyUser(req);
+  const { data: day } = await adminClient().from("range_days")
+    .select("golfer_id").eq("id", dayId).maybeSingle();
+  if (!day) throw new ApiError(404, "Range day unavailable");
+  await requireEditableGolfer(user.id, day.golfer_id);
+}
+
+async function handleRangeLink(req: Request, dayId: string, revokeId?: string) {
+  await requireRangeEditor(req, dayId);
+  const links = adminClient().from("range_links");
+  if (revokeId) {
+    const { data, error } = await links.update({ revoked_at: new Date().toISOString() })
+      .eq("id", revokeId).eq("day_id", dayId).select("id").maybeSingle();
+    if (error || !data) throw new ApiError(404, "Link unavailable");
+    return jsonResponse(200, { revoked: true });
+  }
+  const body = await readJson(req);
+  const token = randomShareToken();
+  const { data, error } = await links.insert({
+    day_id: dayId,
+    label: limitedString(body.label, 60, "Label", "Range day"),
+    token_hash: await sha256Hex(token),
+  }).select("id,label,created_at,expires_at").single();
+  if (error) throw new ApiError(503, "Couldn't create the link");
+  return jsonResponse(201, { link: data, token });
+}
+
 async function handlePhotoAsset(req: Request, photoId: string) {
   const { data: photo, error } = await adminClient().from("photos")
     .select("golfer_id,post_id,linked_type,storage_path,visibility,is_approved").eq("id", photoId)
@@ -2068,6 +2157,11 @@ async function route(req: Request) {
   const pathname = url.pathname.replace(/^\/passport-api/, "") || "/";
 
   if (req.method === "GET" && pathname === "/features") return handleFeatures();
+  if (req.method === "POST" && pathname === "/range-days/review") return handleRangeReview(req);
+  const rangeLink = pathname.match(/^\/range-days\/([\da-f-]+)\/links(?:\/([\da-f-]+)\/revoke)?$/);
+  if (req.method === "POST" && rangeLink) {
+    return handleRangeLink(req, rangeLink[1], rangeLink[2]);
+  }
   if (req.method === "GET" && pathname === "/passports") return handlePassportDirectory();
   const sharedPassportMatch = pathname.match(/^\/passports\/share\/([^/]+)$/);
   if (req.method === "GET" && sharedPassportMatch) {

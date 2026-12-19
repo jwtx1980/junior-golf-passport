@@ -77,6 +77,7 @@ function bundle(owner = false, options = {}) {
   return {
     golfer,
     owner,
+    range_days: owner ? [{ id: "test-day", played_on: "2026-01-01", headline: "Training session" }] : [],
     posts: bundlePosts,
     photos: options.photos || [],
     achievements: [],
@@ -299,6 +300,7 @@ test("valid share link shows shared posts without owner controls", async ({ page
   await expect(page.getByRole("heading", { name: "Grand Bear memory" })).toBeVisible();
   await expect(page.getByText("Private rough note")).toHaveCount(0);
   await expect(page.locator("#profile-edit-open")).toBeHidden();
+  await expect(page.locator("#training")).toBeHidden();
   await expect(page.locator(".memory-post-stamp").first()).toBeVisible();
 });
 
@@ -366,6 +368,7 @@ test("member sees owner controls and complete editor; profile photo opens contro
   await expect(page.locator("#edit-mode-bar")).toBeVisible();
   await expect(page.locator("#profile-edit-open")).toBeVisible();
   await expect(page.locator("#profile-sign-out")).toBeVisible();
+  await expect(page.locator("#range-day-list a")).toHaveAttribute("href", "/training/?session=test-day");
   await page.locator("#profile-photo-button").click();
   await expect(page.locator("#profile-owner-form")).toBeVisible();
   await page.locator("#profile-photo-modal-close").click();

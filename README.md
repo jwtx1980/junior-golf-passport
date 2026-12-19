@@ -22,6 +22,7 @@ http://127.0.0.1:8766/
 - `/golfers/` - searchable directory of public passports (link-only passports are excluded)
 - `/Kara/` - Kara Walker's link-only passport and owner editing surface
 - `/Kara/map/` - interactive golfed states map
+- `/training/` - single range-day review, opened from an editor's passport or a separate expiring link
 - `/passport/?golfer=slug` - generic passport page for public slugs or complete
   tokenized share links
 - `/account/` - authentication, account settings, managed passports, visibility, and share links
@@ -29,6 +30,42 @@ http://127.0.0.1:8766/
 - `/privacy/` - privacy policy draft
 - `/terms/` - terms draft
 - `/support/` - support page
+
+## Range days
+
+An editor opens **Range days** on the golfer's passport, selects a session and
+uses **Share session** to create a view-only link. Copy it before closing the
+dialog. The database retains only a hash of the secret. Each link expires after
+30 days and can be revoked from the same dialog. Anyone with a copy can open
+that session and download media. No login or feedback form is shown to guests.
+Practice scores stay in the tab until exported as CSV.
+
+The site sends the fragment token in a POST body. Keep complete links out of
+source control, logs and screenshots. The API issues signed URLs for up to five
+minutes. Revocation blocks new requests for the report and new URLs. It cannot
+erase a report or media already downloaded. A passport link grants no access
+to training, regardless of the golfer's directory settings.
+
+### Import a JW Golf range day
+
+Keep the ZIP outside the website directory. For a version 1.0 export matching
+the 5-wood and driver review format, use Python 3.10+ to verify it locally.
+Review the images, session, transcript and practice plan before uploading.
+
+```powershell
+python scripts/import-range-day.py "C:\private\range-day.zip"
+```
+
+Once migration 017 is applied, run the import with the intended golfer slug
+and the same server-side environment variables as the backup script.
+
+```powershell
+python scripts/import-range-day.py "C:\private\range-day.zip" --upload golfer-slug
+```
+
+The import copies selected data, plain-text captions and transcript, and
+the review media into private storage. It rejects duplicate session IDs for
+the same golfer. The import does not create a share link.
 
 ## Build Direction
 

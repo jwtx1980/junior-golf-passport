@@ -519,6 +519,49 @@ const publicAfterChange = await request(`/passports/${golferInsert.data.slug}`);
 assert.equal(publicAfterChange.status, 200);
 assert.equal(publicAfterChange.body.posts.length, 0);
 
+// Range days stay separate even when the full passport is public.
+const day = await admin.from("range_days").insert({
+  golfer_id: golferId, source_id: "test", played_on: "2026-01-01",
+  report: { practice: "Test session" }, headline: "Test session", media: []
+}).select("id").single();
+assert.ifError(day.error);
+const dayId = day.data.id;
+const dayLinks = `/range-days/${dayId}/links`;
+const openDay = (body, token) => request("/range-days/review", { method: "POST", body, token });
+const newLink = token => request(dayLinks, { method: "POST", token, body: { label: "Coach" } });
+const profilePath = `/passports/${golferInsert.data.slug}`;
+const linkedPassport = await request(`/passports/${golferId}/share-tokens`, {
+  token: owner.token, method: "POST", body: {}
+});
+const passportToken = linkedPassport.body.share.token;
+assert.equal("range_days" in (await request(profilePath)).body, false);
+assert.equal("range_days" in (await request(`/passports/share/${passportToken}`)).body, false);
+assert.equal((await request(profilePath, { token: owner.token })).body.range_days[0].id, dayId);
+assert.equal((await openDay({ token: passportToken })).status, 404);
+assert.equal((await openDay({ id: dayId })).status, 401);
+assert.equal((await openDay({ id: dayId }, outsider.token)).status, 403);
+assert.equal((await newLink(outsider.token)).status, 403);
+assert.equal((await owner.client.from("range_days").select("*")).error.code, "42501");
+assert.equal((await owner.client.from("range_links").select("*")).error.code, "42501");
+const rangeLink = await newLink(owner.token);
+assert.equal(rangeLink.status, 201);
+const reviewToken = rangeLink.body.token;
+assert.equal((await request(`/passports/share/${reviewToken}`)).status, 404);
+const guestReview = await openDay({ token: reviewToken });
+assert.equal(guestReview.body.report.practice, "Test session");
+assert.deepEqual(Object.keys(guestReview.body).sort(), ["lifetime", "media", "report"]);
+const editorReview = await openDay({ id: dayId }, owner.token);
+assert.equal(editorReview.body.links[0].id, rangeLink.body.link.id);
+assert.equal("token_hash" in editorReview.body.links[0], false);
+const revoke = token => request(`${dayLinks}/${rangeLink.body.link.id}/revoke`, { method: "POST", token });
+assert.equal((await revoke(outsider.token)).status, 403);
+assert.equal((await revoke(owner.token)).status, 200);
+assert.equal((await openDay({ token: reviewToken })).status, 404);
+const expired = await newLink(owner.token);
+assert.ifError((await admin.from("range_links").update({ expires_at: "2020-01-01" })
+  .eq("id", expired.body.link.id)).error);
+assert.equal((await openDay({ token: expired.body.token })).status, 404);
+
 console.log("API integration contract passed.");
 } finally {
   if (photoStoragePath) {

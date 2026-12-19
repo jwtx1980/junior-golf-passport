@@ -2775,7 +2775,32 @@
     }
   }
 
+  function renderRangeDays(data) {
+    var section = document.getElementById("training");
+    if (!section) return;
+    var days = data.owner && Array.isArray(data.range_days) ? data.range_days : [];
+    section.hidden = !days.length;
+    var list = document.getElementById("range-day-list");
+    list.replaceChildren();
+    days.forEach(function (day) {
+      var link = document.createElement("a");
+      link.href = "/training/?session=" + encodeURIComponent(day.id);
+      var date = document.createElement("time");
+      date.dateTime = day.played_on;
+      date.textContent = new Date(day.played_on + "T12:00:00").toLocaleDateString("en-US", {
+        month: "short", day: "numeric", year: "numeric"
+      });
+      var title = document.createElement("strong");
+      title.textContent = day.headline;
+      var action = document.createElement("span");
+      action.textContent = "Review swings →";
+      link.append(date, title, action);
+      list.append(link);
+    });
+  }
+
   function renderPublicPassport(data) {
+    renderRangeDays(data);
     Array.from(document.querySelectorAll("[data-passport-content]")).forEach(function (section) {
       section.hidden = false;
     });
