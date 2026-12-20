@@ -21,6 +21,7 @@ const tables = [
   "golfers",
   "golfer_members",
   "courses",
+  "course_covers",
   "rounds",
   "memories",
   "achievements",
@@ -76,7 +77,10 @@ async function writeJsonArtifact(filename, value, details) {
 for (const table of tables) {
   const rows = [];
   for (let start = 0;; start += 1000) {
-    const result = await client.from(table).select("*").order("id", { ascending: true }).range(
+    const result = await client.from(table).select("*").order(
+      table === "course_covers" ? "course_id" : "id",
+      { ascending: true },
+    ).range(
       start,
       start + 999,
     );

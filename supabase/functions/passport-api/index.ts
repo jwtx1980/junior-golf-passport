@@ -408,7 +408,7 @@ function googlePlacesErrorMessage(message: string) {
     return "Google Places key is saved, but Places API (New) is not enabled for that Google Cloud project yet. Enable places.googleapis.com in Google Cloud, wait a few minutes, then try Find Course again.";
   }
   if (/API key|permission|referer|referrer|credential|denied/i.test(message)) {
-    return "Google Places rejected the API key. Check that the key is unrestricted for this server call or allowed to use Places API (New).";
+    return "Google denied Places access. Check project billing, Places API (New) and the server key restrictions. Manual entry still works.";
   }
   return "Course lookup failed";
 }
@@ -1543,6 +1543,31 @@ async function activeShareToken(token: string) {
   return data;
 }
 
+async function signCourseCovers(rows: Record<string, unknown>[], req: Request) {
+  const paths = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    const course = row.courses as Record<string, unknown> | null;
+    if (!course) continue;
+    const linked = course.course_covers;
+    const cover = (Array.isArray(linked) ? linked[0] : linked) as Record<string, unknown> | null;
+    if (!cover?.storage_path) continue;
+    paths.set(cleanString(cover.storage_path), {
+      id: course.id,
+      credit: cover.credit,
+      source: cover.source_url,
+      license: cover.license_url,
+    });
+  }
+  if (!paths.size) return [];
+  const { data } = await adminClient().storage.from("course-photos").createSignedUrls([
+    ...paths.keys(),
+  ], 3600);
+  return (data || []).flatMap((item) => {
+    if (!item.path || !item.signedUrl || !paths.has(item.path)) return [];
+    return [{ ...paths.get(item.path), url: clientFacingSignedUrl(item.signedUrl, req) }];
+  });
+}
+
 async function passportBundle(
   req: Request,
   golfer: Record<string, unknown>,
@@ -1551,7 +1576,7 @@ async function passportBundle(
 ) {
   const golferId = cleanString(golfer.id);
   let postQuery = adminClient().from("memories").select(
-    "id,title,story,raw_note,played_on,entry_type,tags,publication_status,published_at,courses(id,name,city,state,country,latitude,longitude,photo_url,verification_status)",
+    "id,title,story,raw_note,played_on,entry_type,tags,publication_status,published_at,courses(id,name,city,state,country,latitude,longitude,photo_url,verification_status,course_covers(storage_path,credit,source_url,license_url))",
   ).eq("golfer_id", golferId).order("played_on", { ascending: false, nullsFirst: false })
     .order("created_at", { ascending: false });
   if (!owner) postQuery = postQuery.eq("publication_status", "shared");
@@ -1564,16 +1589,8 @@ async function passportBundle(
   if (!owner) {
     photoQuery = photoQuery.eq("is_approved", true).in("visibility", ["public", "unlisted"]);
   }
-  const [postsResult, photosResult] = await Promise.all([postsPromise, photoQuery.limit(200)]);
-  if (postsResult.error) throw new ApiError(500, postsResult.error.message);
-  const postRows = (postsResult.data || []) as Record<string, unknown>[];
-  const postIds = postRows.map((post) => cleanString(post.id)).filter(Boolean);
-
-  const photoRows = ((photosResult.data || []) as Record<string, unknown>[]).filter((photo) =>
-    cleanString(photo.linked_type) === "golfer" || postIds.includes(cleanString(photo.post_id))
-  );
   let courseHistoryQuery = adminClient().from("rounds").select(
-    "courses(id,name,city,state,country,latitude,longitude,photo_url,verification_status)",
+    "post_id,memories!rounds_post_id_fkey(golfer_id,publication_status),courses(id,name,city,state,country,latitude,longitude,photo_url,verification_status,course_covers(storage_path,credit,source_url,license_url))",
   ).eq("golfer_id", golferId);
   if (!owner) {
     courseHistoryQuery = courseHistoryQuery.eq("is_approved", true).in("visibility", [
@@ -1581,6 +1598,25 @@ async function passportBundle(
       "unlisted",
     ]);
   }
+  const [postsResult, photosResult, courseHistoryResult] = await Promise.all([
+    postsPromise,
+    photoQuery.limit(200),
+    courseHistoryQuery,
+  ]);
+  if (postsResult.error) throw new ApiError(500, postsResult.error.message);
+  const courseHistory = ((courseHistoryResult.data || []) as Record<string, unknown>[]).filter(
+    (row) => {
+      if (!row.post_id) return true;
+      const memory = row.memories as Record<string, unknown> | null;
+      return memory?.golfer_id === golferId && (owner || memory.publication_status === "shared");
+    },
+  );
+  const postRows = (postsResult.data || []) as Record<string, unknown>[];
+  const postIds = postRows.map((post) => cleanString(post.id)).filter(Boolean);
+
+  const photoRows = ((photosResult.data || []) as Record<string, unknown>[]).filter((photo) =>
+    cleanString(photo.linked_type) === "golfer" || postIds.includes(cleanString(photo.post_id))
+  );
   const empty = Promise.resolve({ data: [], error: null });
   let achievementsQuery = adminClient().from("achievements")
     .select("id,post_id,title,achievement_type,achieved_on,value,story")
@@ -1617,8 +1653,9 @@ async function passportBundle(
     stampsResult,
     roundsResult,
     tournamentsResult,
-    courseHistoryResult,
+    signedCovers,
     rangeDays,
+    stateStamps,
     signedPhotoRows,
   ] = await Promise.all([
     postIds.length ? achievementsQuery : empty,
@@ -1626,11 +1663,12 @@ async function passportBundle(
     postIds.length ? stampsQuery : empty,
     postIds.length ? roundsQuery : empty,
     postIds.length ? tournamentsQuery : empty,
-    courseHistoryQuery,
+    signCourseCovers([...postRows, ...courseHistory], req),
     owner
       ? adminClient().from("range_days").select("id,played_on,headline")
         .eq("golfer_id", golferId).order("played_on", { ascending: false })
       : empty,
+    adminClient().rpc("passport_state_stamps", { target_golfer: golferId, include_private: owner }),
     addSignedPhotoUrls(photoRows, req),
   ]);
   for (
@@ -1642,6 +1680,7 @@ async function passportBundle(
       roundsResult,
       tournamentsResult,
       courseHistoryResult,
+      stateStamps,
     ]
   ) {
     if (result.error) throw new ApiError(500, result.error.message);
@@ -1656,7 +1695,7 @@ async function passportBundle(
       : null;
     if (safe?.id) courseMap.set(safe.id, safe);
   }
-  for (const row of (courseHistoryResult.data || []) as Record<string, unknown>[]) {
+  for (const row of courseHistory) {
     const safe = row.courses && typeof row.courses === "object"
       ? safeCourse(row.courses as Record<string, unknown>)
       : null;
@@ -1677,6 +1716,8 @@ async function passportBundle(
     golfer: safeGolfer(golfer),
     owner,
     ...(owner ? { range_days: rangeDays.data || [] } : {}),
+    state_stamps: stateStamps.data || [],
+    course_covers: signedCovers,
     posts,
     photos: signedPhotoRows.map((photo) =>
       safePhoto(

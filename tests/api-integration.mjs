@@ -63,6 +63,7 @@ let outsider;
 let golferId;
 let photoStoragePath;
 let rangeStoragePath;
+let coverStoragePath;
 const profilePhotoStoragePaths = [];
 const courseIds = new Set();
 const courseSourcePlaceIds = new Set();
@@ -612,8 +613,50 @@ assert.ifError((await admin.from("range_links").update({ expires_at: "2020-01-01
   .eq("id", expired.body.link.id)).error);
 assert.equal((await openDay({ token: expired.body.token })).status, 404);
 
+// Use a full state name and check that a private first visit cannot leak via the preview.
+const courseId = firstCourse.body.course.id;
+const visit = { golfer_id: golferId, course_id: courseId, title: "Test first visit",
+  entry_type: "course_played", publication_status: "shared" };
+const visits = await admin.from("memories").insert([
+  {...visit, played_on: "2025-03-01"},
+  {...visit, played_on: "2025-02-01"},
+  {...visit, played_on: "2025-01-01", publication_status: "draft"},
+  {...visit, played_on: "2024-12-01", entry_type: "memory", tags: ["Practice lesson"]}
+]).select("id,played_on");
+assert.ifError(visits.error);
+const expectedStamp = date => [{code:"TX", course_name:courseBody.name, played_on:date,
+  post_id:visits.data.find(item => item.played_on === date).id}];
+assert((await outsider.client.rpc("passport_state_stamps", {
+  target_golfer:golferId, include_private:true
+})).error);
+coverStoragePath = "credited/" + courseId + ".png";
+assert.ifError((await admin.storage.from("course-photos").upload(coverStoragePath, rangeImage, {
+  contentType: "image/png"
+})).error);
+assert.ifError((await admin.from("course_covers").insert({
+  course_id:courseId,storage_path:coverStoragePath,credit:"QA",source_url:"https://example.test/"
+})).error);
+assert((await owner.client.from("course_covers").select("*")).error);
+assert((await outsider.client.storage.from("course-photos").download(coverStoragePath)).error);
+const ownerStamps = await request(profilePath, {token:owner.token});
+assert.deepEqual(ownerStamps.body.state_stamps, expectedStamp("2025-01-01"));
+const visitorStamps = await request(profilePath + "?preview=1", {token:owner.token});
+assert.deepEqual(visitorStamps.body.state_stamps, expectedStamp("2025-02-01"));
+assert.equal(visitorStamps.body.course_covers.length, 1);
+assert.equal(visitorStamps.body.course_covers[0].id, courseId);
+assert.equal("storage_path" in visitorStamps.body.course_covers[0], false);
+const signedCover = await fetch(visitorStamps.body.course_covers[0].url);
+assert.equal(signedCover.status, 200);
+assert.deepEqual(Buffer.from(await signedCover.arrayBuffer()), rangeImage);
+assert.ifError((await admin.from("memories").update({publication_status:"draft"})
+  .in("id",visits.data.map(item => item.id))).error);
+const noSharedVisits = await request(profilePath + "?preview=1", {token:owner.token});
+assert.deepEqual(noSharedVisits.body.course_covers, []);
+assert.deepEqual(noSharedVisits.body.state_stamps, []);
+
 console.log("API integration contract passed.");
 } finally {
+  if (coverStoragePath) await admin.storage.from("course-photos").remove([coverStoragePath]);
   if (rangeStoragePath) await admin.storage.from("range-days").remove([rangeStoragePath]);
   if (photoStoragePath) {
     await admin.storage.from("passport-photos").remove([photoStoragePath]);

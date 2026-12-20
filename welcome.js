@@ -1,3 +1,13 @@
+const stamps = document.getElementById("stamp-preview");
+if (stamps && window.StateArt) {
+  for (const code of ["TX","HI","FL"]) {
+    const img = new Image(110,110);
+    img.src = window.StateArt.image(code);
+    img.alt = window.StateArt.names[code];
+    stamps.append(img);
+  }
+}
+
 // Only a navigation hint. Every passport still requires a fresh access check.
 (function () {
   try {

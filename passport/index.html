@@ -13,9 +13,10 @@
     <link rel="preconnect" href="https://znstslovujtpmydnrcxf.functions.supabase.co" crossorigin>
     <link rel="preconnect" href="https://znstslovujtpmydnrcxf.supabase.co" crossorigin>
     <link rel="stylesheet" href="/styles.css?v=journey-2">
-    <link rel="stylesheet" href="/journal.css?v=journey-2">
+    <link rel="stylesheet" href="/journal.css?v=states-1">
+    <link rel="stylesheet" href="/state-stamps.css?v=1">
     <link rel="icon" href="/assets/stamps/course-played.svg" type="image/svg+xml">
-    <link rel="preload" href="/app.js?v=journey-2" as="script">
+    <link rel="preload" href="/app.js?v=states-1" as="script">
   </head>
   <body class="profile-page generic-profile-page">
     <header class="journal-header">
@@ -45,6 +46,7 @@
           <h1>Opening passport…</h1>
           <p class="profile-meta"></p>
           <p class="profile-location" hidden></p>
+          <a id="stamp-summary" hidden href="#stamps"></a>
         </div>
         <button class="button primary" id="quick-add-open" type="button" hidden>+ Add memory</button>
         <a class="button primary" id="profile-sign-in-link" href="/account/" hidden>Sign in to edit</a>
@@ -62,6 +64,19 @@
           <div class="scrapbook-feed" id="scrapbook-feed"></div>
         </section>
         <section id="courses" class="journal-page" hidden>
+          <section class="state-book" id="stamps" aria-labelledby="stamps-heading">
+            <div class="stamp-heading">
+              <div><p class="eyebrow">The 50-state collection</p><h2 id="stamps-heading">State stamps</h2></div>
+              <strong id="stamp-total"></strong>
+            </div>
+            <progress id="stamp-progress" aria-label="States played" max="50" value="0"></progress>
+            <p id="stamp-guide">Play a course in a new state to earn its stamp.</p>
+            <div id="earned-states" class="state-grid"></div>
+            <details id="more-states">
+              <summary>Explore all 50 designs</summary>
+              <div id="all-states" class="state-grid"></div>
+            </details>
+          </section>
           <div class="section-heading"><p class="eyebrow">Course collection</p><h2>Courses played</h2></div>
           <div id="map" class="passport-map-band" aria-label="Course map">
             <iframe class="map-frame profile-map-frame" data-src="/Kara/map/?embed=profile" title="Interactive golf course map" loading="lazy"></iframe>
@@ -285,7 +300,9 @@
     <script src="/assets/vendor/supabase-global.js"></script>
     <script src="/config.js"></script>
     <script src="/saved.js"></script>
-    <script src="/journal.js?v=journey-2"></script>
-    <script src="/app.js?v=journey-2"></script>
+    <script src="/state-art.js?v=1"></script>
+    <script src="/state-stamps.js?v=1"></script>
+    <script src="/journal.js?v=states-1"></script>
+    <script src="/app.js?v=states-1"></script>
   </body>
 </html>

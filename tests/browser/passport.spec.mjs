@@ -79,6 +79,7 @@ function bundle(owner = false, options = {}) {
     owner,
     range_days: owner ? [{ id: "test-day", played_on: "2026-01-01", headline: "Training session" }] : [],
     posts: bundlePosts,
+    course_covers: options.covers || [],
     photos: options.photos || [],
     achievements: [],
     goals: [],
@@ -758,7 +759,8 @@ test("landing page is visual, concise, and keeps its passport preview above the 
   await expect(preview).toBeVisible();
   const previewBox = await preview.boundingBox();
   expect(previewBox.y).toBeLessThan(844);
-  await expect(page.locator(".atlas img")).toBeVisible();
+  await expect(page.locator(".atlas > img")).toBeVisible();
+  await expect(page.locator("#stamp-preview img")).toHaveCount(3);
   await expect(page.locator(".badges img")).toHaveCount(3);
   expect(await page.locator("main").evaluate((node) => node.innerText.trim().split(/\s+/).length)).toBeLessThan(220);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
@@ -844,6 +846,72 @@ test("a photo from a previous shared visit is credited and needs no Google reque
   await page.goto("/passport/?share=valid-share-token");
   await expect(page.locator(".memory-post").last().locator(".photo-credit")).toContainText("Another visit");
   await expect(page.locator(".post-hero[data-course-photo]")).toHaveCount(0);
+});
+
+test("all 50 state stamps open on a phone and only the first visit earns one", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto("/sample/");
+  await expect(page.locator("#post-turtle .post-coin")).toHaveCount(1);
+  await expect(page.locator("#post-creek .post-coin")).toHaveCount(0);
+  await page.locator("#stamp-summary").click();
+  await expect(page.locator("#stamp-total")).toHaveText("3 / 50");
+  await page.locator("#more-states summary").click();
+  const images = page.locator("#all-states img");
+  await expect(images).toHaveCount(50);
+  expect(await images.evaluateAll(async imgs => {
+    await Promise.all(imgs.map(i => i.decode()));
+    return new Set(imgs.map(i => i.src)).size;
+  })).toBe(50);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.locator('#all-states [data-state-coin="AK"]').click();
+  await expect(page.locator("#coin-memory")).toBeHidden();
+  await page.locator("#coin-prev").click();
+  await expect(page.locator("#coin-name")).toHaveText("Alabama");
+  await page.locator(".coin-close").click();
+  await page.locator('#earned-states [data-state-coin="TX"]').click();
+  await expect(page.locator("#coin-course")).toContainText("Pine Hollow");
+  await page.locator("#coin-memory").click();
+  await expect(page).toHaveURL(/#post-turtle$/);
+  await expect(page.locator("#post-turtle")).toBeVisible();
+});
+
+test("covered courses skip Google, keep credits and let family photos lead", async ({ page }) => {
+  const url = "https://images.example.test/course.jpg";
+  const source = "https://example.test/photographer";
+  const license = "https://creativecommons.org/licenses/by/2.0/";
+  await mockApi(page, { posts: [...posts,furryCreekPost],
+    photos: [{id:"family",post_id:posts[0].id,signed_url:"/sample/green.svg"}],
+    covers: [course,furryCreekCourse].map(c => ({ id:c.id, url, source, license, credit:"Course photographer" })) });
+  await page.route(url, route => route.fulfill({ path:"assets/junior-golf-hero.jpg" }));
+  await page.goto("/passport/?share=valid-share-token");
+  await expect(page.locator("#stamp-total")).toHaveText("1 / 50");
+  await expect(page.locator(".post-hero[data-course-photo]")).toHaveCount(0);
+  await expect(page.locator("#post-" + posts[0].id + " .post-hero > img")).toHaveAttribute("src", "/sample/green.svg");
+  const second = page.locator("#post-" + posts[1].id);
+  await expect(second.locator(".post-hero > img")).toHaveAttribute("src", url);
+  await expect(second.getByText("Course photographer")).toHaveAttribute("href", source);
+  await expect(second.getByText("CC BY 2.0")).toHaveAttribute("href", license);
+  await page.locator('a[href="#courses"]').click();
+  await expect(page.locator(".course-thumbnail")).toHaveCount(2);
+  await expect(page.locator(".course-card-grid .cover-credit")).toHaveCount(2);
+});
+
+test("selecting a saved course reuses its record and skips the Places request", async ({ page }) => {
+  await installSession(page);
+  let lookups = 0, creates = 0;
+  await mockApi(page, { owner: true, onCourseCreate: () => { creates++; } });
+  page.on("request", req => { if (req.url().endsWith("/courses/lookup")) lookups++; });
+  await page.goto("/Kara/");
+  await page.locator("#quick-add-open").click();
+  const saved = page.locator("#saved-courses option");
+  await expect(saved).toHaveCount(1);
+  await page.locator("#quick-add-course").fill(await saved.getAttribute("value"));
+  await page.locator("#quick-add-note").fill("Back for nine holes.");
+  await page.locator("#quick-save-manual").click();
+  const pending = page.waitForRequest(req => req.url().endsWith("/posts") && req.method() === "POST");
+  await page.locator("#quick-save-review").click();
+  expect((await pending).postDataJSON().course_id).toBe(course.id);
+  expect(creates + lookups).toBe(0);
 });
 
 test("a new practice note starts private, previews illustrated stamps and saves a lesson", async ({ page }) => {

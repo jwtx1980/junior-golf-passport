@@ -552,6 +552,19 @@
     return isNaN(date.getTime()) ? "" : date.toLocaleDateString("en-US", {month:"short",day:"numeric",year:"numeric"});
   }
 
+  function courseCredit(course) {
+    var cover = course.cover;
+    if (!cover) return "";
+    function creditLink(text, href) {
+      if (!/^https:\/\//i.test(href)) return escapeHtml(text);
+      return '<a href="' + escapeHtml(href) + '" target="_blank" rel="noopener noreferrer">' +
+        escapeHtml(text) + '</a>';
+    }
+    var license = cover.license === "https://creativecommons.org/licenses/by/2.0/" ? "CC BY 2.0" : "License";
+    return '<div class="photo-credit cover-credit">' + creditLink(cover.credit, cover.source) +
+      (cover.license ? creditLink(license, cover.license) : "") + '</div>';
+  }
+
   function renderCourseCards(courses, golfer) {
     var grid = document.querySelector(".course-card-grid");
     if (!grid) return;
@@ -575,7 +588,8 @@
       var image = course.photo_url || otherVisit(course)?.url;
       return [
         '<article class="' + (selected ? "is-selected" : "") + '">',
-        image ? '<img class="course-thumbnail" loading="lazy" src="' + escapeHtml(image) + '" alt="">' :
+        image ? '<img class="course-thumbnail" loading="lazy" decoding="async" src="' + escapeHtml(image) +
+          '" alt="' + escapeHtml(course.name) + '">' + courseCredit(course) :
           "<span>" + escapeHtml(stateCode(course)) + "</span>",
         "<div>",
         "<h3>" + escapeHtml(course.name) + "</h3>",
@@ -611,6 +625,7 @@
     var record = entry.record;
     var tags = Array.isArray(record.tags) ? record.tags : [];
     for (var i = 0; i < tags.length; i++) {
+      if (tags[i].toLowerCase() === "new state") continue;
       var slug = STAMP_MAP[tags[i].toLowerCase()];
       if (slug) return { slug: slug, label: tags[i] };
     }
@@ -643,19 +658,25 @@
     }];
   }
 
+  function earnedDesign(postId, label) {
+    return / passport stamp$|^course stamp$|^new state$/i.test(label) && window.StateStamps.codeFor(postId);
+  }
+
   function stampLayerHtml(entry, canEdit) {
     return '<div class="post-stamp-layer">' + stampsForEntry(entry).map(function (stamp, index) {
       var slug = stamp.slug || STAMP_MAP[String(stamp.label).toLowerCase()] || (stamp.stamp_type === "achievement" ? "achievement" : "course-played");
+      var earned = earnedDesign(entry.record.id, stamp.label);
+      var coin = Boolean(earned);
+      var art = coin ? window.StateArt.image(earned) : "/assets/stamps/" + slug + ".svg?v=2";
       var style = "left:" + Number(stamp.x_percent || 0) + "%;top:" + Number(stamp.y_percent || 0) +
         "%;--stamp-scale:" + Number(stamp.scale || 1) + ";--stamp-rotation:" +
         Number(stamp.rotation || 0) + "deg";
       return '<button class="memory-post-stamp' + (canEdit ? " is-draggable" : "") +
         '" type="button"' + (canEdit ? '' : ' disabled') + ' style="' + style + '" data-stamp-index="' + index +
         '" data-post-id="' + escapeHtml(entry.record.id) + '" aria-label="' +
-        escapeHtml((canEdit ? "Move " : "") + stamp.label + " stamp") + '">' +
-        '<img src="/assets/stamps/' + escapeHtml(slug) +
-        '.svg?v=2" alt="" aria-hidden="true" loading="lazy" decoding="async" onerror="this.style.display=\'none\'">' +
-        '<span class="' + (/^[A-Z]{2}( passport stamp)?$/.test(stamp.label) ? "stamp-state" : "") + '">' +
+        escapeHtml((canEdit ? "Move " : "") + (coin ? window.StateArt.names[earned] : stamp.label) + " stamp") + '">' +
+        '<img src="' + escapeHtml(art) + '" alt="" aria-hidden="true" loading="lazy" decoding="async" onerror="this.style.display=\'none\'">' +
+        '<span class="' + (!coin && /^[A-Z]{2}( passport stamp)?$/.test(stamp.label) ? "stamp-state" : "") + '">' +
         escapeHtml(stamp.label.replace(/ passport stamp$/, "")) + '</span></button>';
     }).join("") + '</div>';
   }
@@ -700,7 +721,9 @@
     var heroPhoto = entryPhotos[0] || null;
     var extraPhotos = entryPhotos.slice(1);
     var chips = entryDetailChips(entry);
-    var tags = Array.isArray(record.tags) ? uniqueStrings(record.tags) : [];
+    var tags = Array.isArray(record.tags) ? uniqueStrings(record.tags).filter(function (tag) {
+      return tag.toLowerCase() !== "new state";
+    }) : [];
     var golferInitial = golfer && golfer.display_name ? golfer.display_name.charAt(0).toUpperCase() : "G";
     var golferName = golfer && golfer.display_name ? escapeHtml(golfer.display_name) : "";
     var courseName = course.name || "";
@@ -762,10 +785,12 @@
         '</div>' +
       '</header>' +
       heroHtml +
+      (!heroPhoto && courseImage ? courseCredit(course) : "") +
       (previous ? '<div class="photo-credit">Another visit' +
         (previous.date ? " · " + escapeHtml(readableDate(previous.date)) : "") + '</div>' : "") +
       '<div class="post-body">' +
         '<h4>' + escapeHtml(entry.title) + '</h4>' +
+        window.StateStamps.forPost(record.id) +
         (entry.story ? '<p>' + escapeHtml(entry.story) + '</p>' : '') +
         (record.lesson ? '<a class="story-link" href="#post-' + escapeHtml(record.lesson) + '">View the lesson →</a>' : '') +
         (record.roundLink ? '<a class="story-link" href="#post-' + escapeHtml(record.roundLink) + '">Where I used it →</a>' : '') +
@@ -1364,7 +1389,7 @@
   function coursePartsFromText(value) {
     var parts = String(value || "").split(",").map(function (part) {
       return part.trim();
-    }).filter(Boolean);
+    });
     return {
       name: parts[0] || String(value || "").trim(),
       city: parts[1] || "",
@@ -1783,9 +1808,21 @@
     }, 650);
   }
 
+  function savedCourse(course) {
+    if (!profileState.publicPassport || !course?.name) return null;
+    var matches = collectCourses(profileState.publicPassport).filter(function (item) {
+      return item.id && comparable(item.name) === comparable(course.name) &&
+        (!course.city || comparable(item.city) === comparable(course.city)) &&
+        (!course.state || normalizeStateCode(item.state) === normalizeStateCode(course.state));
+    });
+    return matches.length === 1 ? matches[0] : null;
+  }
+
   async function lookupBestCourse(course) {
     var name = course && course.name ? course.name : "";
     if (!name) return null;
+    var known = savedCourse(course);
+    if (known) return Object.assign({}, known, { existing: true });
     try {
       var payload = await api("/courses/lookup", {
         method: "POST",
@@ -1815,14 +1852,6 @@
       comparable(candidate.state) === comparable(quick.reviewState.value);
   }
 
-  function hasExistingState(state) {
-    if (!profileState.publicPassport || !state) return false;
-    var code = normalizeStateCode(state);
-    return collectCourses(profileState.publicPassport).some(function (course) {
-      return normalizeStateCode(course.state) === code;
-    });
-  }
-
   function inferredRibbonTags(draft, course, story) {
     var text = [
       quick.reviewTitle ? quick.reviewTitle.value : "",
@@ -1840,9 +1869,7 @@
     if (/personal\s+best|\bpb\b|lowest\s+round|low\s+round/.test(text)) tags.push("personal best");
     if (/tournament|\b2nd\b|second place|first place|won\b|winner|medal/.test(text)) tags.push("tournament moment");
     if (/great drive|memorable drive|strong drive/.test(text)) tags.push("memorable drive");
-    if (course && course.state && !hasExistingState(course.state)) {
-      tags.push("new state");
-    }
+    // The actual state coin comes from the dated course history, never a manual tag.
 
     return uniqueStrings(tags).filter(function (tag) {
       return tag.length <= 64;
@@ -1850,7 +1877,7 @@
   }
 
   function renderRibbonSuggestions(tags) {
-    var suggestions = uniqueStrings(tags.filter(function (tag) { return tag !== "Practice lesson"; })
+    var suggestions = uniqueStrings(tags.filter(function (tag) { return !/^(practice lesson|new state)$/i.test(tag); })
       .concat(["first birdie","personal best","memorable drive","splash club","sand crab","rough day","putt wizard"]));
     profileState.reviewTags = profileState.reviewTags.filter(function (tag) {
       return suggestions.includes(tag);
@@ -1889,8 +1916,7 @@
     }) : [];
     var stamps = existing.slice();
     if (withCourse && !stamps.length) {
-      var state = normalizeStateCode(quick.reviewState.value);
-      stamps.push({stamp_type:"passport",label:state ? state + " passport stamp" : "Course stamp",
+      stamps.push({stamp_type:"passport",label:"Course stamp",
         x_percent:82,y_percent:20,scale:1,rotation:-8,layer_order:0,is_visible:true});
     }
     profileState.reviewTags.forEach(function (tag) {
@@ -2054,7 +2080,8 @@
         : "Add photos to this post");
       if (composeFile) setReviewPhotoFilePreview(composeFile);
     }
-    setQuickStatus(candidate ? "Course verified with Google Places." : "Review the story before saving.");
+    setQuickStatus(candidate?.existing ? "Using a course already in this passport." :
+      candidate ? "Course verified with Google Places." : "Review the story before saving.");
     showQuickPanel("review");
     renderFinishedPreview();
   }
@@ -2125,7 +2152,12 @@
       if (unchanged) return existingCourse.id || null;
     }
     var candidate = candidateStillMatches(profileState.courseCandidate) ? profileState.courseCandidate : null;
+    if (candidate?.existing) return candidate.id;
     var state = quick.reviewState.value.trim();
+    if (state && quick.reviewCity.value.trim()) {
+      var known = savedCourse(currentReviewCourse());
+      if (known) return known.id;
+    }
     var country = candidate && candidate.country
       ? candidate.country
       : (canadianProvinceCodes.includes(normalizeStateCode(state)) ? "Canada" : "United States");
@@ -2842,9 +2874,20 @@
       link.hidden = false;
     });
     var golfer = data.golfer || {};
+    var covers = new Map();
+    (data.course_covers || []).forEach(function (cover) {
+      var url = secureAssetUrl(cover.url);
+      if (cover.id && cover.credit && /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/i.test(url)) {
+        covers.set(cover.id, Object.assign({}, cover, { url: url }));
+      }
+    });
+    function withCover(course) {
+      var cover = course && covers.get(course.id);
+      return cover ? Object.assign({}, course, { cover: cover, photo_url: cover.url }) : course;
+    }
     var postRows = Array.isArray(data.posts) ? data.posts.map(function (post) {
       return Object.assign({}, post, {
-        courses: post.course || post.courses || null
+        courses: withCover(post.course || post.courses || null)
       });
     }) : (Array.isArray(data.memories) ? data.memories : []);
     var photoRows = Array.isArray(data.photos) ? data.photos.map(function (photo) {
@@ -2860,7 +2903,7 @@
       memories: postRows,
       achievements: Array.isArray(data.achievements) ? data.achievements : [],
       tournaments: [],
-      courses: Array.isArray(data.courses) ? data.courses : [],
+      courses: Array.isArray(data.courses) ? data.courses.map(withCover) : [],
       photos: photoRows,
       goals: Array.isArray(data.goals) ? data.goals : [],
       stamps: Array.isArray(data.stamps) ? data.stamps : []
@@ -2874,6 +2917,18 @@
       }, window.location.origin);
     }
     profileState.publicPassport = normalized;
+    if (quick.course && canEditCurrentGolfer()) {
+      var choices = document.getElementById("saved-courses") || document.createElement("datalist");
+      choices.id = "saved-courses";
+      choices.replaceChildren(...courses.map(function (course) {
+        var option = document.createElement("option");
+        option.value = course.state ? [course.name,course.city || "",course.state].join(", ") : course.name;
+        return option;
+      }));
+      quick.course.after(choices);
+      quick.course.setAttribute("list", choices.id);
+    }
+    window.StateStamps.mount(data, normalized.memories, readableDate);
     if (shareButton) {
       shareButton.hidden = golfer.passport_mode !== "public" && !canEditCurrentGolfer();
     }
@@ -3265,18 +3320,23 @@
     var art = document.createElement("label");
     art.textContent = "Stamp design ";
     var designs = document.createElement("select");
-    designs.append(new Option(stamp.label, stamp.label));
-    Object.keys(STAMP_MAP).forEach(function (label) {
-      if (label !== stamp.label.toLowerCase()) designs.append(new Option(label, label));
+    function designName(label) {
+      var earned = earnedDesign(postId, label);
+      return earned ? window.StateArt.names[earned] + " state stamp" : label;
+    }
+    designs.append(new Option(designName(stamp.label), stamp.label));
+    Object.keys(STAMP_MAP).filter(function(label) { return label !== "new state"; }).forEach(function (label) {
+      if (designName(label).toLowerCase() !== designName(stamp.label).toLowerCase()) designs.append(new Option(designName(label), label));
     });
     designs.onchange = function () {
       var label = designs.value;
       stamp.label = label;
       stamp.stamp_type = "custom";
       stamp.slug = STAMP_MAP[label.toLowerCase()] || "course-played";
-      button.querySelector("img").src = "/assets/stamps/" + stamp.slug + ".svg?v=2";
+      var earned = earnedDesign(postId, label);
+      button.querySelector("img").src = earned ? window.StateArt.image(earned) : "/assets/stamps/" + stamp.slug + ".svg?v=2";
       button.querySelector("span").hidden = true;
-      button.setAttribute("aria-label", "Move " + label + " stamp");
+      button.setAttribute("aria-label", "Move " + (earned ? window.StateArt.names[earned] : label) + " stamp");
     };
     art.appendChild(designs);
     controls.prepend(art);

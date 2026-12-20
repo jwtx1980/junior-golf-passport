@@ -29,6 +29,10 @@ body.welcome{background:#faf9f3;color:#163a2c}
 .tour a{display:inline-block;padding:10px 0}
 .atlas,.badges{background:#e9f2e4;border-radius:24px;padding:5%}
 .atlas img{width:100%;height:auto}
+.atlas #stamp-preview{display:flex;justify-content:center;gap:3%;padding:0}
+#stamp-preview img{width:24%;filter:drop-shadow(0 4px 3px #10271438);transition:transform .2s}
+#stamp-preview img:nth-child(2){transform:translateY(-8%)}
+#stamp-preview:is(:hover,:focus-visible) img{transform:translateY(-10%) rotate(4deg)}
 .badges{background:#f6eacb;display:flex;align-items:center;justify-content:center;min-height:280px;padding-block:14%}
 .badges img{width:35%;transform:rotate(-14deg);filter:drop-shadow(0 8px 6px #2d452023)}
 .badges img:nth-child(2){transform:translateY(-22%) rotate(8deg)}

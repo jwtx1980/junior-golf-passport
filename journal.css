@@ -144,9 +144,16 @@ body.profile-page{background:#f8f8f1;color:#153c30}
 .quick-add-body .quick-tournament-fields summary::before{content:"+ ";color:#15573f}
 .quick-add-body .quick-tournament-fields[open] summary::before{content:"− "}
 .quick-add-body .quick-review-card .quick-add-actions{grid-template-columns:1fr 2fr}
-.journal .course-card-grid article .course-thumbnail{width:72px;aspect-ratio:1;border-radius:12px;object-fit:cover}
+.journal .course-card-grid article:has(>.course-thumbnail){display:flex;flex-direction:column;align-items:stretch;gap:0;padding:0;overflow:hidden}
+.journal .course-card-grid article .course-thumbnail{display:block;width:100%;aspect-ratio:1.9;object-fit:cover}
+.journal .course-card-grid article .cover-credit{order:0;padding:2px 14px;gap:0 10px;background:#f0f4ea}
+.journal .course-card-grid .cover-credit a{color:#385748;font-size:13px}
+.journal .course-card-grid article:has(>.course-thumbnail)>div:last-child{padding:14px 18px 10px}
 .journal .course-card-grid article{grid-template-columns:auto minmax(0,1fr)}
 .journal .course-card-grid h3{overflow-wrap:anywhere}
+.journal .course-history-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.journal .course-card-grid article .course-thumbnail{max-height:320px}
+.journal .course-card-grid .cover-credit a{min-height:38px;text-decoration:underline;text-underline-offset:3px}
 .journal .course-date-links a{padding:8px 12px}
 .journal .photo-credit a{min-height:32px}
 .journal .photo-credit a:first-child{font-size:14px}

@@ -77,7 +77,8 @@
       updateUrl();
       redraw();
     }
-    const target = byId(id);
+    if (id === "all-states") byId("more-states").open = true;
+    const target = byId(id === "all-states" ? "more-states" : id);
     const section = target && target.closest(".journal-page");
     let page = section ? section.id : "posts";
     if ((page === "shared" && !owner) || (page === "practice" && tabs[2].hidden)) page = "posts";
@@ -129,6 +130,23 @@
       return u.protocol === "https:" ? u.href : "";
     } catch { return ""; }
   }
+
+  // A tab can outlive the signature on a lazy-loaded course photo.
+  document.addEventListener("error", event => {
+    const img = event.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    const parent = img.parentElement;
+    const hero = parent?.classList.contains("post-hero");
+    if (!hero && !img.classList.contains("course-thumbnail")) return;
+    const credit = (hero ? parent : img).nextElementSibling;
+    if (!credit?.classList.contains("cover-credit")) return;
+    credit.remove();
+    if (!hero) {
+      img.src = "/sample/green.svg";
+    } else {
+      img.remove();
+    }
+  }, true);
 
   // Only request a photo when a story lacking a cover actually comes into view.
   async function courseImage(hero) {

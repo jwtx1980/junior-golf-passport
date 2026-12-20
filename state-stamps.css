@@ -1,0 +1,53 @@
+#stamp-summary{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:.93rem;color:#13553b}
+#stamp-summary span{display:flex;padding-left:6px}
+#stamp-summary img{margin-left:-6px;width:34px;height:34px;filter:drop-shadow(0 1px 1px #38200136)}
+#stamp-summary span:empty{display:none}
+.journal .state-book{padding:clamp(16px,3vw,28px);margin:0 0 30px;border:1px solid #dfdfcd;border-radius:22px;background:linear-gradient(120deg,#fffdf3,#fff)}
+.stamp-heading,.coin-nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.journal .stamp-heading h2{margin:0;font-size:clamp(1.6rem,4vw,2.2rem);line-height:1.1}
+#stamp-total{white-space:nowrap;align-self:flex-end;color:#80551b;font-size:1.25rem;font-variant-numeric:tabular-nums}
+#stamp-progress{width:100%;height:9px;border:0;border-radius:9px;overflow:hidden;color:#bd7e2c;background:#eee9d9;appearance:none}
+#stamp-progress::-webkit-progress-bar{background:#eee9d9}
+#stamp-progress::-webkit-progress-value{border-radius:8px;background:linear-gradient(90deg,#bd7927,#f2b449)}
+#stamp-progress::-moz-progress-bar{background:#cb8730}
+#stamp-guide{font-size:.96rem;line-height:1.4;color:#4b6056;margin:7px 0 14px}
+.state-grid{display:grid;gap:14px 12px;grid-template-columns:repeat(auto-fill,minmax(108px,1fr))}
+.coin-item,.post-coin,.coin-nav button,.coin-close{font:inherit;font-weight:750;border:0;color:#174937;cursor:pointer}
+.coin-item{background:none;display:flex;flex-direction:column;gap:7px;align-items:center;text-align:center;border-radius:12px;padding:4px 0;font-size:.91rem;line-height:1.2}
+.coin-item img,.coin-view img,.post-coin img{filter:drop-shadow(0 3px 3px #6f3f163d)}
+.coin-item img{width:100%;max-width:110px;height:auto;transition:transform .18s}
+.coin-item:hover img,.coin-item:focus-visible img{transform:scale(1.06) rotate(-5deg)}
+.coin-item:not(.earned) img{filter:grayscale(.75);opacity:.68}
+.sample-page .coin-item:not(.earned) img{filter:drop-shadow(0 2px 2px #6f3f1630);opacity:1}
+#all-states .earned span::before{content:"✓ ";color:#146047}
+.coin-item:not(.earned):is(:hover,:focus-visible) img{filter:none;opacity:1}
+#more-states{border-top:1px solid #e8e1c9;margin:18px 0 -8px}
+#more-states summary{padding:15px 0 10px;color:#1b5c44;font-weight:740;cursor:pointer;min-height:48px}
+#more-states[open] summary{margin-bottom:8px}
+.journal-page #all-states{scroll-margin-top:122px}
+.post-coin{display:flex;align-items:center;text-align:left;gap:11px;font-size:.95rem;border-radius:70px;background:#faf3dc;margin:14px 0 16px;padding:0 15px 0 0;line-height:1.15;color:#69441c}
+.post-coin:hover{background:#f5e5b2}
+.post-coin img{width:70px;height:70px;flex:none;transform:rotate(-5deg)}
+.coin-view{width:min(90vw,395px);background:#fffdf4;border:1px solid #f4e9c8;color:#153c30;box-shadow:0 20px 80px #132e2247;border-radius:24px;padding:25px 22px 12px;text-align:center;overflow:auto;max-height:92dvh}
+.coin-view::backdrop{background:#06261ec2}
+.coin-byline{font-size:.78rem;color:#506356;margin:4px 0 1px}
+.coin-close,.coin-nav button{background:#e7efe8;font-size:1.45rem;border-radius:50%;width:44px;height:44px;padding:0}
+.coin-close{position:absolute;top:10px;right:10px}
+.coin-status{letter-spacing:.12em;font-weight:800;text-transform:uppercase;font-size:.76rem;color:#755022;margin:0 22px 20px}
+.coin-view img{width:min(65vw,31dvh,235px);height:auto;margin:auto;filter:drop-shadow(0 7px 7px #73390838)}
+.coin-view h2{margin:21px 0 0;font:700 clamp(1.8rem,7vw,2.25rem)/1.1 Georgia,serif;letter-spacing:-.04em}
+#coin-caption{color:#886125;font-size:1.12rem;font-weight:750;margin:2px 0 13px}
+#coin-course{margin:1px 0 8px;line-height:1.5;overflow-wrap:anywhere}
+#coin-memory{display:inline-block;font-weight:800;padding:12px 20px;background:#15573f;color:white;border-radius:12px;text-decoration:none;margin:4px auto 10px}
+.coin-nav{color:#536b5b;font-size:.91rem;border-top:1px solid #e4e8dd;padding:12px 0 0;margin-top:14px}
+body:has(.coin-view[open]){overflow:hidden}
+@media(max-width:660px){
+ .state-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 6px}
+ .coin-item{font-size:.8rem}
+ .coin-item img{max-width:98px}
+ #stamp-summary{font-size:.85rem}
+ #stamp-summary img{width:29px;height:29px}
+ #stamp-total{font-size:1.11rem}
+ .stamp-heading .eyebrow{font-size:.61rem}
+ #stamp-guide{font-size:.89rem}
+}
