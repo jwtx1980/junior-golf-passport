@@ -616,7 +616,7 @@ assert.equal((await openDay({ token: expired.body.token })).status, 404);
 // Use a full state name and check that a private first visit cannot leak via the preview.
 const courseId = firstCourse.body.course.id;
 const visit = { golfer_id: golferId, course_id: courseId, title: "Test first visit",
-  entry_type: "course_played", publication_status: "shared" };
+  entry_type: "course_played", publication_status: "shared", tags: [] };
 const visits = await admin.from("memories").insert([
   {...visit, played_on: "2025-03-01"},
   {...visit, played_on: "2025-02-01"},
